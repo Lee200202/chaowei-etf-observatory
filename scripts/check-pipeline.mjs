@@ -11,4 +11,5 @@ for(const name of await readdir('gas-src')){
 }
 await import('./test-action-health.mjs');
 await import('./test-market-session-health.mjs');
+await import('./test-intraday-recovery.mjs');
 console.log('Pipeline JavaScript / Apps Script syntax passed');

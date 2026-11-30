@@ -7,7 +7,7 @@ const html=await readFile(new URL('../gas/Index.html',import.meta.url),'utf8');
 const runtime=await readFile(new URL('../docs/gas-runtime.js',import.meta.url),'utf8');
 const cache=new Map(),fetched=[],props=new Map([['FUGLE_API_KEY','test-only-secret']]);
 const box={
-  JSON,String,Number,Date,
+  JSON,String,Number,Date:class extends Date {constructor(...args){super(...(args.length?args:['2026-10-21T09:13:00+08:00']))}static now(){return Date.parse('2026-10-21T09:13:00+08:00')}},Utilities:{sleep:()=>{}},
   CacheService:{getScriptCache:()=>({get:k=>cache.get(k)||null,put:(k,v)=>cache.set(k,v)})},
   PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null})},
   UrlFetchApp:{fetch:(url,options)=>{fetched.push({url,options});return{getResponseCode:()=>200,getContentText:()=>JSON.stringify(url.includes('api.fugle.tw')?

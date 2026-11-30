@@ -1,11 +1,11 @@
 // Public endpoints only: no secrets, no account data. Keep source dates separate from check times.
 import {mkdir,writeFile} from 'node:fs/promises';
 import {GAS_PUBLIC,publicJson,lastDate,businessAge,publicationState} from './market-health-core.mjs';
-import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge} from './market-session-health.mjs';
+import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge,taiwanApiIssue} from './market-session-health.mjs';
 const now=new Date();
 const base='https://lee200202.github.io/chaowei-etf-observatory/';
 const files=['history/0050','history/market','history/margin','fx','oil-spot','vix','options-pcr','retail-ratio','history/histock-bank'];
-const report={checkedAt:new Date().toISOString(),series:[],errors:[],pending:[]};
+const report={checkedAt:new Date().toISOString(),series:[],errors:[],pending:[],apiAttempts:[]};
 const payload={},published={};
 const taiwanDaily=new Set(['history/0050','history/market','history/margin','fx','options-pcr','retail-ratio','history/histock-bank']);
 let upstreamTwse=null,calendar=null;
@@ -66,11 +66,14 @@ if(calendar)for(const key of taiwanDaily){
 await Promise.all(['live','vix','taifex','bank','quote&code=0050'].map(async api=>{
   try{
     // One delayed retry: a single upstream blip (TAIFEX HTTP 520, Apps Script timeout) is not an outage.
-    let d;
+    let d,issue;
     for(let attempt=0;attempt<2;attempt++){
       try{d=await publicJson(GAS_PUBLIC+'?api='+api+'&health='+Date.now());}catch(e){if(attempt)throw e;d=null}
-      if(d&&!d.error&&!d.errors?.length)break;
-      if(!attempt){report.pending.push(api+' 首次查詢失敗，30 秒後重試：'+(d?(d.error||d.errors.join('; ')):'無回應'));await new Promise(r=>setTimeout(r,30000));}
+      issue=d?(d.error||d.errors?.join('; ')||taiwanApiIssue(api,d,new Date(),calendar)):'無回應';
+      report.apiAttempts.push({api,attempt:attempt+1,checkedAt:new Date().toISOString(),issue:issue||null,
+        generated:d?.generated,intraday:d?.intraday||null,errors:d?.errors||[],warnings:d?.warnings||[]});
+      if(!issue)break;
+      if(!attempt){report.pending.push(api+' 首次查詢失敗，30 秒後重試：'+issue);await new Promise(r=>setTimeout(r,30000));}
     }
     payload[api]=d;
     if(d.error||d.errors?.length)report.errors.push(api+': '+(d.error||d.errors.join('; ')));

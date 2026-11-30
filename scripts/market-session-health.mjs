@@ -57,3 +57,13 @@ export function checkTaiwanQuotes({now,calendar,intraday,quote,published,upstrea
   }
   return{session,errors,notes,series};
 }
+
+// Transport success does not mean the market payload is usable.
+export function taiwanApiIssue(api,data,now,calendar){
+  if(!calendar||!taiwanSession(now,calendar).requireLive)return null;
+  if(api!=='live'&&api!=='quote&code=0050')return null;
+  const date=now.toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
+  const checked=checkTaiwanQuotes({now,calendar,intraday:api==='live'?data?.intraday:null,
+    quote:api==='quote&code=0050'?data:null,published:{},upstream:date});
+  return checked.errors.find(e=>e.startsWith(api==='live'?'大盤':'0050'))||null;
+}

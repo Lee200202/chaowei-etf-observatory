@@ -95,8 +95,8 @@ function readSnapshot(path){
 // 市場刻度的最新資料：盤中加權指數與累計成交量（證交所基本市況報導）、期交所 BRF 布蘭特期貨近月結算價、央行匯率。
 // 整包快取 4 分鐘，所有訪客共用一次對外請求；前端每 5 分鐘讀一次。
 function getLiveMarket(){
-  const cache=CacheService.getScriptCache(),hit=cache.get('live-v9');
-  if(hit)return JSON.parse(hit);
+  const cache=CacheService.getScriptCache(),hit=cache.get('live-v10');
+  if(hit){const saved=JSON.parse(hit);if(saved.intraday&&intradayFresh_(saved.intraday))return saved}
   const out={generated:new Date().toISOString(),intraday:null,brent:null,fx:null,store:false,errors:[]};
   const now=new Date(Date.now()+8*3600000),mins=now.getUTCHours()*60+now.getUTCMinutes(),day=now.getUTCDay();
   // The cloud spreadsheet is the first source; a direct read covers a missing or stale record.
@@ -104,7 +104,12 @@ function getLiveMarket(){
   try{stored=liveFromStore_()}catch(err){out.errors.push('潮位資料庫：'+err.message)}
   if(stored){out.store=true;out.intraday=stored.intraday;out.brent=stored.brent;out.fx=stored.fx}
   if(!out.intraday&&day>=1&&day<=5&&mins>=9*60+1){
-    try{out.intraday=twseIntraday_(now.toISOString().slice(0,10))}catch(err){out.errors.push('證交所盤中統計：'+err.message)}
+    try{out.intraday=twseIntraday_(now.toISOString().slice(0,10))}catch(err){
+      const last=cache.get('twse-intraday-last-good');
+      const row=last?JSON.parse(last):null;
+      if(intradayFresh_(row)){out.intraday=row;out.warnings=['證交所暫時無回應，沿用 '+row.date+' '+row.time+' 有效報價：'+err.message]}
+      else out.errors.push('證交所盤中統計：'+err.message);
+    }
   }
   if(!out.brent)try{out.brent=brfNear_()}catch(err){out.errors.push('FinMind BRF：'+err.message)}
   if(!out.fx)try{out.fx=cbcFx_()}catch(err){out.errors.push('央行：'+err.message)}
@@ -112,35 +117,54 @@ function getLiveMarket(){
   try{out.oilFuture=oilFuture_()}catch(err){out.errors.push('Yahoo 原油期貨：'+err.message)}
   try{out.fxQuote=yahooMarketQuote_('TWD=X','TWD','TWD/USD')}catch(err){out.errors.push('Yahoo 美元／新台幣：'+err.message)}
   try{const vix=getVixMarket();out.vixQuote=vix.quote;out.vixDays=vix.days;out.vixCheckedAt=vix.checkedAt;out.errors.push(...vix.errors)}catch(err){out.errors.push('Yahoo VIX：'+err.message)}
-  cache.put('live-v9',JSON.stringify(out),240);
+  // Never cache a missing market quote for four minutes. Retain source timestamps.
+  if(out.intraday&&intradayFresh_(out.intraday)){
+    cache.put('twse-intraday-last-good',JSON.stringify(out.intraday),600);
+    cache.put('live-v10',JSON.stringify(out),240);
+  }
   return out;
 }
 function liveNum_(v){const n=Number(String(v==null?'':v).replace(/,/g,''));return isFinite(n)?n:null}
+function intradayFresh_(row){
+  if(!row||!(row.index>0)||!(row.lots>0))return false;
+  const now=new Date(Date.now()+8*3600000),date=now.toISOString().slice(0,10);
+  if(row.date!==date||!/^\d{2}:\d{2}:\d{2}$/.test(row.time||''))return false;
+  const at=Date.parse(row.date+'T'+row.time+'+08:00'),age=Date.now()-at;
+  if(age < -60000)return false;
+  return now.getUTCHours()*60+now.getUTCMinutes()>13*60+40?row.time>='13:30:00':age<=6*60000;
+}
 function twseIntraday_(date){
   // MI_5MINS is a post-close report. During trading it returns "沒有符合條件的資料".
   // Basic Market Information Reporting (MIS) publishes the current index and cumulative lots.
-  const misUrl='https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw&json=1&delay=0&_='+Date.now();
-  try{
-    const misRes=UrlFetchApp.fetch(misUrl,{headers:{Referer:'https://mis.twse.com.tw/stock/'},muteHttpExceptions:true});
+  const misUrl='https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_t00.tw&json=1&delay=0';
+  const failures=[];
+  for(let attempt=0;attempt<2;attempt++)try{
+    if(attempt)Utilities.sleep(1000);
+    const misRes=UrlFetchApp.fetch(misUrl+'&_='+Date.now()+'&attempt='+attempt,{headers:{Referer:'https://mis.twse.com.tw/stock/'},muteHttpExceptions:true});
     if(misRes.getResponseCode()===200){
       const mis=JSON.parse(misRes.getContentText('UTF-8'));
       const row=(mis.msgArray||[]).filter(x=>x.c==='t00')[0];
       const time=String(row&&row.t||''),index=liveNum_(row&&row.z),lots=liveNum_(row&&row.m);
-      if(row&&row.d===date.replace(/-/g,'')&&/^\d\d:\d\d:\d\d$/.test(time)&&index>0&&lots>0){
+      if(row&&row.d===date.replace(/-/g,'')&&/^\d\d:\d\d:\d\d$/.test(time)&&index>0&&lots>0&&intradayFresh_({date,time,index,lots})){
         const minute=Math.floor(Number(time.slice(3,5))/5)*5;
         const mark=time.slice(0,2)+String(minute).padStart(2,'0');
-        return{date,time,index,volumeTime:time,lots,valueMillion:null,
+        const result={date,time,index,volumeTime:time,lots,valueMillion:null,
           marks:{[mark]:lots},source:'證交所基本市況報導（盤中）'};
+        // The five-minute capture trigger also seeds recovery for the public API.
+        CacheService.getScriptCache().put('twse-intraday-last-good',JSON.stringify(result),600);
+        return result;
       }
-    }
-  }catch(err){} // MIS can fail briefly; the post-close report remains a fallback.
+      failures.push('MIS 第'+(attempt+1)+'次：當日報價缺失或過期（'+String(row&&row.d||'無日期')+' '+time+'）');
+    }else failures.push('MIS 第'+(attempt+1)+'次：HTTP '+misRes.getResponseCode());
+  }catch(err){failures.push('MIS 第'+(attempt+1)+'次：'+err.message)}
   // Once the exchange has published the post-close report, it provides the full day of marks.
   const d=date.replace(/-/g,'');
   const urls=['https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_INDEX?date='+d+'&response=json','https://www.twse.com.tw/rwd/zh/afterTrading/MI_5MINS?date='+d+'&response=json'];
   const res=UrlFetchApp.fetchAll(urls.map(url=>({url,muteHttpExceptions:true})));
   res.forEach(r=>{if(r.getResponseCode()!==200)throw Error('HTTP '+r.getResponseCode())});
   const idx=JSON.parse(res[0].getContentText('UTF-8')),vol=JSON.parse(res[1].getContentText('UTF-8'));
-  if(idx.stat!=='OK'||vol.stat!=='OK'||!idx.data||!vol.data||!idx.data.length||!vol.data.length)return null;
+  if(idx.stat!=='OK'||vol.stat!=='OK'||!idx.data||!vol.data||!idx.data.length||!vol.data.length)
+    throw Error(failures.join('；')+'；盤後報表尚無資料：'+idx.stat+' / '+vol.stat);
   const lastIdx=idx.data[idx.data.length-1],marks={};
   let last=null;
   vol.data.forEach(r=>{const t=String(r[0]),lots=liveNum_(r[6]);if(!(lots>0))return;last=r;if(/^\d\d:\d[05]:00$/.test(t))marks[t.slice(0,5).replace(':','')]=lots});
