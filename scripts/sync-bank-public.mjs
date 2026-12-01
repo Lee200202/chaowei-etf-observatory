@@ -1,9 +1,10 @@
 // Back up the existing public cloud series; do not crawl HiStock again or retry its daily job.
 import {readFile,writeFile} from 'node:fs/promises';
 import {GAS_PUBLIC,publicJson,lastDate,businessAge} from './market-health-core.mjs';
-const fresh=await publicJson(GAS_PUBLIC+'?api=bank');
+const fresh=await publicJson(GAS_PUBLIC+'?api=bank&backup='+Date.now());
 if(fresh.error || !fresh.rows?.length)throw Error(fresh.error || '官股雲端無資料');
 if(businessAge(lastDate(fresh))>5)throw Error('官股雲端超過五個平日未更新：'+lastDate(fresh));
+if(fresh.update?.ok===false)console.warn('官股來源未完成：'+(fresh.update.error||JSON.stringify(fresh.update)));
 const path='pages-data/history/histock-bank.json';
 const old=JSON.parse(await readFile(path,'utf8'));
 const merged=new Map(old.rows.map(row=>[row[0],row]));

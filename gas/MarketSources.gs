@@ -91,12 +91,14 @@ function yahooVixDaily_(row,now){
   return days.sort((a,b)=>a.date.localeCompare(b.date));
 }
 function getBankHistory(){
-  const cache=CacheService.getScriptCache(),hit=cache.get('histock-bank-public-v1');if(hit)return JSON.parse(hit);
+  const cache=CacheService.getScriptCache(),hit=cache.get('histock-bank-public-v2');if(hit)return JSON.parse(hit);
   const ss=store_(),sh=ss&&ss.getSheetByName(STORE_TABS.bank[0]);
   if(!sh||sh.getLastRow()<2)return{rows:[],error:'八大行庫資料尚未匯入'};
   const rows=storeTail_(sh,2700).map(r=>[r[0],liveNum_(r[1]),liveNum_(r[2])]).filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r[0])&&r.slice(1).every(Number.isFinite)).sort((a,b)=>a[0].localeCompare(b[0]));
-  const out={rows,latest:rows.length?rows[rows.length-1][0]:null,source:'HiStock 八大行庫全市場買賣總金額',unit:'億元',frequency:'daily'};
-  if(JSON.stringify(out).length<95000)cache.put('histock-bank-public-v1',JSON.stringify(out),240);return out;
+  const props=storeProps_();let update=null;
+  try{update=JSON.parse(props.getProperty('BANK_LAST_RESULT')||'null')}catch(e){}
+  const out={rows,latest:rows.length?rows[rows.length-1][0]:null,source:'HiStock 八大行庫全市場買賣總金額',unit:'億元',frequency:'daily',update};
+  if(JSON.stringify(out).length<95000)cache.put('histock-bank-public-v2',JSON.stringify(out),240);return out;
 }
 
 // A maximum of eight missing weeks per call keeps UI progress visible and execution bounded.

@@ -27,6 +27,8 @@ jobs:
         run: node scripts/test-market-session-health.mjs
       - name: Replay intraday outage and recovery
         run: node scripts/test-intraday-recovery.mjs
+      - name: Replay late bank source and backup mismatch
+        run: node scripts/test-bank-recovery.mjs
       - run: node scripts/verify-market-freshness.mjs
       - uses: actions/upload-artifact@v4
         if: always()

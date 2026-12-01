@@ -13,7 +13,7 @@ const days=[
 const chart={SumMoney:JSON.stringify(days.map(([d,v])=>[Date.parse(d+'T00:00:00Z'),v])),
   Price:JSON.stringify(days.map(([d,,v])=>[Date.parse(d+'T00:00:00Z'),v]))};
 const html='loadChart('+JSON.stringify(chart)+');';
-const box={JSON,Date,Number,String,Array,Math,UrlFetchApp:{fetch:()=>({getResponseCode:()=>200,getContentText:()=>html})},stamp_:()=> '2026-10-23 20:00:00'};
+const box={JSON,Date,Number,String,Array,Math,SpreadsheetApp:{flush:()=>{}},UrlFetchApp:{fetch:()=>({getResponseCode:()=>200,getContentText:()=>html})},stamp_:()=> '2026-10-23 20:00:00'};
 vm.createContext(box);vm.runInContext(source,box);
 const rows=box.bankHistoryRows_();
 assert.equal(rows.length,20);

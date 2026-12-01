@@ -5,6 +5,8 @@ on:
     - cron: '25 16 * * *'
     # 06:10 Taipei daily: copy recovery only, never a second HiStock crawl.
     - cron: '10 22 * * *'
+    # After the conditional 07:15 Taipei Apps Script recovery of a late source.
+    - cron: '35 23 * * *'
   workflow_dispatch:
 permissions:
   contents: write

@@ -2,11 +2,12 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {GAS_PUBLIC,publicJson,lastDate,businessAge,publicationState} from './market-health-core.mjs';
 import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge,taiwanApiIssue} from './market-session-health.mjs';
+import {checkBankPublication} from './bank-health.mjs';
 const now=new Date();
 const base='https://lee200202.github.io/chaowei-etf-observatory/';
 const files=['history/0050','history/market','history/margin','fx','oil-spot','vix','options-pcr','retail-ratio','history/histock-bank'];
 const report={checkedAt:new Date().toISOString(),series:[],errors:[],pending:[],apiAttempts:[]};
-const payload={},published={};
+const payload={},published={},publishedData={};
 const taiwanDaily=new Set(['history/0050','history/market','history/margin','fx','options-pcr','retail-ratio','history/histock-bank']);
 let upstreamTwse=null,calendar=null;
 function comparePublished(key,upstream,label){
@@ -18,7 +19,7 @@ function comparePublished(key,upstream,label){
 }
 await Promise.all(files.map(async file=>{
   try {const data=await publicJson(base+'data/'+file+'.json?health='+Date.now());
-    const date=lastDate(data),age=businessAge(date);published[file]=date;
+    const date=lastDate(data),age=businessAge(date);published[file]=date;publishedData[file]=data;
     report.series.push({name:file,kind:'published-daily',date,businessDaysOld:age});
     if(!taiwanDaily.has(file)&&age>5)report.errors.push(file+' 超過五個平日未更新：'+date);
   }catch(e){report.errors.push(file+': '+e.message)}
@@ -91,6 +92,11 @@ await Promise.all(['live','vix','taifex','bank','quote&code=0050'].map(async api
 // that the cloud has a newer date but the static backup never copied it.
 if(payload.bank?.latest&&published['history/histock-bank']<payload.bank.latest)
   report.errors.push('官股靜態備份落後雲端：'+published['history/histock-bank']+' < '+payload.bank.latest);
+if(upstreamTwse){
+  const bank=checkBankPublication({published:publishedData['history/histock-bank'],cloud:payload.bank,expected:upstreamTwse,now});
+  report.errors.push(...bank.errors);report.pending.push(...bank.pending);
+  report.bankInputs={expected:upstreamTwse,published:publishedData['history/histock-bank'],cloud:payload.bank};
+}
 // Missing intraday data is expected before the session. During an actual session,
 // require both feeds even if neither supplies today's date (the old guard skipped that case).
 if(calendar&&upstreamTwse){
