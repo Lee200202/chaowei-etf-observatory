@@ -1,6 +1,6 @@
 {
   "source": "https://www.twse.com.tw/zh/ETFortune/ajaxProductsResult",
-  "updated": "2026-11-28",
+  "updated": "2026-12-01",
   "etfs": [
     {
       "code": "00400A",
@@ -1840,6 +1840,22 @@
       "type": "passive",
       "note": "NYSE TIP 韓國科技30指數",
       "listingDate": "2026-11-19",
+      "market": "TWSE"
+    },
+    {
+      "code": "009834",
+      "name": "貝萊德世界黃金",
+      "type": "passive",
+      "note": "富時TIP世界黃金指數",
+      "listingDate": "2026-12-01",
+      "market": "TWSE"
+    },
+    {
+      "code": "009835",
+      "name": "貝萊德世界礦業",
+      "type": "passive",
+      "note": "富時TIP世界礦業指數",
+      "listingDate": "2026-12-01",
       "market": "TWSE"
     },
     {
