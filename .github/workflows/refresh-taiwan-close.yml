@@ -94,7 +94,8 @@ jobs:
           exit 1
   publish:
     needs: refresh
-    if: needs.refresh.outputs.changed == 'true'
+    # Recovery must republish even if files were already committed but the earlier Pages release failed.
+    if: needs.refresh.result == 'success' && (needs.refresh.outputs.changed == 'true' || github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
