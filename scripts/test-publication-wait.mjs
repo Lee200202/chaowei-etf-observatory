@@ -46,4 +46,10 @@ const adapter=githubPublishers({...context,token:'test-not-a-real-token',now:()=
   return{ok:true,json:async()=>payload};
 }});
 assert.equal((await adapter.find(['bank'],120000)).length,1);assert.equal(requests,2);
+if(process.env.GITHUB_ACTIONS==='true'&&process.env.GH_TOKEN){
+  const live=githubPublishers({repository:process.env.GITHUB_REPOSITORY,selfRunId:process.env.GITHUB_RUN_ID,token:process.env.GH_TOKEN,api:process.env.GITHUB_API_URL});
+  const runs=await live.find(['bank','fx','market'],Date.now()+30000);
+  assert.ok(runs.every(r=>r&&String(r.id)!==process.env.GITHUB_RUN_ID));
+  console.log('PASS live GitHub Actions read access and publisher lookup ('+runs.length+' relevant runs).');
+}
 console.log('PASS publication wait: original bank race replayed; 120s cap, relevant trusted publisher only, self exclusion, publish failure/cancellation/API failure and persistent mismatches still alert.');
