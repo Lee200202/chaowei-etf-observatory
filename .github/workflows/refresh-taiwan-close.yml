@@ -1,0 +1,142 @@
+name: Refresh Taiwan closing data
+on:
+  schedule:
+    # Independent of the large build: after CBC and margin close publication.
+    - cron: '35 10,13 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      failed_run_id:
+        description: 'Optional failed freshness run to replay through the real recovery gate'
+        required: false
+        type: string
+  workflow_run:
+    workflows: ['Verify published market freshness']
+    types: [completed]
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: taiwan-closing-refresh
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.run_attempt == 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      allowed: ${{ steps.check.outputs.allowed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - if: github.event_name == 'workflow_run' || inputs.failed_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.failed_run_id || github.event.workflow_run.id }}
+          name: published-market-freshness-${{ inputs.failed_run_id || github.event.workflow_run.id }}
+          path: trigger-report/
+      - id: check
+        uses: actions/github-script@v7
+        env:
+          FAILED_RUN_ID: ${{ inputs.failed_run_id }}
+        with:
+          script: |
+            if (context.eventName !== 'workflow_run' && !process.env.FAILED_RUN_ID) { core.setOutput('allowed','true'); return; }
+            let run = context.payload.workflow_run;
+            if (process.env.FAILED_RUN_ID) {
+              const id = Number(process.env.FAILED_RUN_ID);
+              if (!Number.isSafeInteger(id) || id <= 0) throw Error('Invalid failed run ID');
+              run = (await github.rest.actions.getWorkflowRun({...context.repo,run_id:id})).data;
+            }
+            const fs = await import('node:fs/promises');
+            const {shouldRecoverClosing} = await import(`${process.env.GITHUB_WORKSPACE}/scripts/cbc-core.mjs`);
+            const report = JSON.parse(await fs.readFile('trigger-report/freshness.json','utf8'));
+            core.setOutput('allowed', String(shouldRecoverClosing(report,run,`${context.repo.owner}/${context.repo.repo}`)));
+  refresh:
+    needs: gate
+    if: needs.gate.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/test-closing-recovery.mjs
+      - name: Fetch official CBC closes and missing TWSE margin days
+        run: |
+          node scripts/update-macro-snapshots.mjs
+          node scripts/update-margin.mjs --older 0
+          cp pages-data/history/margin.json docs/data/history/margin.json
+          node --input-type=module -e "import fs from 'node:fs'; const market=JSON.parse(fs.readFileSync('pages-data/history/market.json'));const margin=JSON.parse(fs.readFileSync('pages-data/history/margin.json'));if(margin.latest<market.rows.at(-1)[0])throw Error('TWSE margin still missing latest confirmed close: '+margin.latest);"
+      - id: save
+        name: Commit only the verified closing series
+        run: |
+          git add pages-data/fx.json docs/data/fx.json pages-data/history/margin.json docs/data/history/margin.json
+          if git diff --cached --quiet; then echo 'changed=false' >> "$GITHUB_OUTPUT"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh official CBC and TWSE margin closes'
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin main; then
+              if git push origin HEAD:main; then echo 'changed=true' >> "$GITHUB_OUTPUT"; exit 0; fi
+            else git rebase --abort || true; fi
+            sleep 10
+          done
+          exit 1
+  publish:
+    needs: refresh
+    if: needs.refresh.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
+    steps:
+      # Lock first, then fetch main: a late data job must not overwrite newer code/data.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+  verify:
+    needs: [gate, refresh, publish]
+    if: always() && needs.gate.outputs.allowed == 'true' && needs.refresh.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # Verify here, not through market-health workflow_run: a failed recovery cannot form a retry loop.
+      - run: node scripts/verify-market-freshness.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: closing-freshness-${{ github.run_id }}
+          path: action-health/
+          retention-days: 30

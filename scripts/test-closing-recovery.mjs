@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {cbcRows,shouldRecoverClosing} from './cbc-core.mjs';
+const fixture=JSON.parse(fs.readFileSync('scripts/fixtures/market-health/run-46897622508.json','utf8'));
+const run={name:'Verify published market freshness',conclusion:'failure',head_branch:'main',run_attempt:1,head_repository:{full_name:'Lee200202/chaowei-etf-observatory'}};
+const eligible=(report=fixture,r=run)=>shouldRecoverClosing(report,r,'Lee200202/chaowei-etf-observatory');
+assert.equal(eligible(),true,'Dec 2 22:00 real CBC stale failure must trigger a bounded repair');
+assert.equal(eligible(fixture,{...run,run_attempt:2}),false);
+assert.equal(eligible(fixture,{...run,name:'Refresh Taiwan closing data'}),false,'a recovery failure must never recursively trigger recovery');
+assert.equal(eligible(fixture,{...run,head_branch:'other'}),false);
+assert.equal(eligible(fixture,{...run,head_repository:{full_name:'other/repo'}}),false);
+assert.equal(eligible({errors:['CBC 來源日期核對：HTTP 503']}),false,'unknown source failure is not a confirmed stale-date repair');
+assert.equal(eligible({errors:[]}),false);
+assert.deepEqual(cbcRows([{'日期':'20261202',NTD_USD:'32.900'},{'日期':'20261201',NTD_USD:'32.943'}]).map(r=>r.date),['2026-12-01','2026-12-02']);
+for(const value of ['',null,0,-1,'NaN'])assert.throws(()=>cbcRows([{'日期':'20261202',NTD_USD:value}]));
+assert.throws(()=>cbcRows([{'日期':'20260230',NTD_USD:32}]));
+assert.throws(()=>cbcRows([{'日期':'20261202',NTD_USD:32},{'日期':'20261202',NTD_USD:32}]));
+console.log('PASS closing recovery: real 22:00 failure, main/repository/attempt gate, no recovery loop, strict CBC values and dates.');

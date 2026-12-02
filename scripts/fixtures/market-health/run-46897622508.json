@@ -1,0 +1,20 @@
+{
+  "checkedAt": "2026-12-02T14:00:25.922Z",
+  "errors": [
+    "fx 落後 央行 已公布資料：2026-12-01 < 2026-12-02"
+  ],
+  "series": [
+    {
+      "name": "CBC 官方最新日",
+      "kind": "upstream-reference",
+      "date": "2026-12-02"
+    },
+    {
+      "name": "fx",
+      "kind": "published-daily",
+      "date": "2026-12-01",
+      "businessDaysOld": 1,
+      "tradingDaysOld": 1
+    }
+  ]
+}
