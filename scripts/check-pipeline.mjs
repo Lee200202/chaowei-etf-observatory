@@ -14,4 +14,5 @@ await import('./test-market-session-health.mjs');
 await import('./test-intraday-recovery.mjs');
 await import('./test-bank-recovery.mjs');
 await import('./test-closing-recovery.mjs');
+await import('./test-publication-wait.mjs');
 console.log('Pipeline JavaScript / Apps Script syntax passed');

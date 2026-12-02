@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   verify:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
@@ -29,7 +30,10 @@ jobs:
         run: node scripts/test-intraday-recovery.mjs
       - name: Replay late bank source and backup mismatch
         run: node scripts/test-bank-recovery.mjs
-      - run: node scripts/verify-market-freshness.mjs
+      - run: node scripts/test-publication-wait.mjs
+      - run: node scripts/check-published-market.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

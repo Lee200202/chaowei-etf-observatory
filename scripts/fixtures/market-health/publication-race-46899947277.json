@@ -1,0 +1,30 @@
+{
+  "note": "Original report errors and GitHub job timestamps; intermediate job states are reconstructed, not original polled payloads.",
+  "checkedAt": "2026-12-02T14:13:41.916Z",
+  "errors": [
+    "官股靜態備份落後雲端：2026-12-01 < 2026-12-02",
+    "官股網站與雲端數值／日期不同：2026-12-02"
+  ],
+  "publisher": {
+    "id": 46900120239,
+    "name": "Refresh bank static backup",
+    "head_branch": "main",
+    "head_repository": {
+      "full_name": "Lee200202/chaowei-etf-observatory"
+    }
+  },
+  "jobs": [
+    {
+      "name": "backup",
+      "startedAt": "2026-12-02T14:13:36Z",
+      "completedAt": "2026-12-02T14:13:51Z",
+      "conclusion": "success"
+    },
+    {
+      "name": "publish",
+      "startedAt": "2026-12-02T14:13:56Z",
+      "completedAt": "2026-12-02T14:14:14Z",
+      "conclusion": "success"
+    }
+  ]
+}

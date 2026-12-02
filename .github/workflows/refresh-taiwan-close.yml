@@ -135,7 +135,10 @@ jobs:
         with:
           node-version: '24'
       # Verify here, not through market-health workflow_run: a failed recovery cannot form a retry loop.
-      - run: node scripts/verify-market-freshness.mjs
+      - run: node scripts/test-publication-wait.mjs
+      - run: node scripts/check-published-market.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

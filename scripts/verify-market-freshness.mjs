@@ -1,5 +1,6 @@
 // Public endpoints only: no secrets, no account data. Keep source dates separate from check times.
 import {mkdir,writeFile} from 'node:fs/promises';
+import {dirname} from 'node:path';
 import {GAS_PUBLIC,publicJson,lastDate,businessAge,publicationState} from './market-health-core.mjs';
 import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge,taiwanApiIssue} from './market-session-health.mjs';
 import {checkBankPublication} from './bank-health.mjs';
@@ -108,8 +109,9 @@ if(calendar&&upstreamTwse){
   report.pending.push(...checked.notes);report.series.push(...checked.series);
 }
 report.series.sort((a,b)=>a.name.localeCompare(b.name));
-await mkdir('action-health',{recursive:true});
-await writeFile('action-health/freshness.json',JSON.stringify(report,null,2));
+const reportPath=process.env.FRESHNESS_REPORT_PATH||'action-health/freshness.json';
+await mkdir(dirname(reportPath),{recursive:true});
+await writeFile(reportPath,JSON.stringify(report,null,2));
 console.table(report.series);
 if(report.pending.length)console.log(report.pending.join('\n'));
 if(report.errors.length){console.error(report.errors.join('\n'));process.exitCode=1}
