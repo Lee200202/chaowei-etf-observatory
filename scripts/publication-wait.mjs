@@ -28,7 +28,7 @@ export function publisherState(run,jobs,{repository,selfRunId}){
   else if(relevant.some(j=>phase.publish.includes(j.name)&&j.status==='completed'&&j.conclusion==='success'))state='success';
   else if(run.status!=='completed'&&relevant.some(j=>['in_progress','queued','waiting','pending'].includes(j.status)))state='active';
   else if(run.status==='completed'&&!['success','skipped'].includes(run.conclusion))state='failed';
-  return {id:run.id,name:run.name,state,status:run.status,url:run.html_url};
+  return {id:run.id,name:run.name,state,status:run.status,conclusion:run.conclusion,url:run.html_url};
 }
 export function relevantWorkflow(name,gaps){return gaps.some(g=>workflows[g]?.includes(name))}
 
@@ -60,7 +60,10 @@ export async function waitForPublication(initial,{find,inspect,recheck,dispatch,
     while(now()<deadline){
       await sleep(Math.min(pollMs,deadline-now()));
       if(now()>=deadline)return failed('publication-timeout',audit.repairs?'自動修復未在 '+Math.round(repairTimeoutMs/60000)+' 分鐘內完成發布，資料仍須確認':'等待相關發布已達兩分鐘上限，資料仍須確認');
-      const states=(await inspect(runs,deadline)).map(r=>r&&r.state==='inactive'&&r.status&&r.status!=='completed'?{...r,state:'active'}:r);
+      const repairIds=new Set((audit.repairs||[]).map(x=>String(x.id)));
+      // A started repair that finished successfully with nothing new to publish (publish job skipped) goes to the recheck,
+      // which alone decides whether the site is current.
+      const states=(await inspect(runs,deadline)).map(r=>!r||r.state!=='inactive'?r:r.status&&r.status!=='completed'?{...r,state:'active'}:repairIds.has(String(r.id))&&r.status==='completed'&&r.conclusion==='success'?{...r,state:'success'}:r);
       audit.observations.push({at:new Date(now()).toISOString(),runs:states});
       if(states.length!==runs.length||states.some(r=>!r||r.state==='failed'||r.state==='inactive'))return failed('publisher-failed-or-stopped','相關發布失敗、取消或未完成發布，保留資料不一致告警');
       if(states.some(r=>r.state==='active'))continue;

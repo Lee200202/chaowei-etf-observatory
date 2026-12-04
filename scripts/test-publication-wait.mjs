@@ -65,6 +65,11 @@ if(process.env.GITHUB_ACTIONS==='true'&&process.env.GH_TOKEN){
   assert.ok(time>120000&&time<900000,'repair wait may pass the two-minute cap but stays bounded');assert.equal(res.audit.repairs[0].id,99);
   const failedRepair=await waitForPublication(bankRace,{find:async()=>[],dispatch:async()=>[run],inspect:async()=>[{...run,state:'failed',status:'completed'}],now:()=>time,sleep:async ms=>{time+=ms},recheck:async()=>{throw Error('no recheck')}});
   assert.equal(failedRepair.audit.reason,'publisher-failed-or-stopped');assert.ok(failedRepair.report.errors.length>2);
+  // Real run 47235450602: dispatched backup found nothing new, so its publish job was skipped. The recheck decides.
+  const noChange=await waitForPublication(bankRace,{find:async()=>[],dispatch:async()=>[run],inspect:async()=>[{...run,state:'inactive',status:'completed',conclusion:'success'}],now:()=>time,sleep:async ms=>{time+=ms},recheck:async()=>({...bankRace,errors:[]})});
+  assert.equal(noChange.audit.reason,'repaired-and-rechecked');assert.equal(noChange.report.errors.length,0);
+  const cancelled=await waitForPublication(bankRace,{find:async()=>[],dispatch:async()=>[run],inspect:async()=>[{...run,state:'inactive',status:'completed',conclusion:'cancelled'}],now:()=>time,sleep:async ms=>{time+=ms},recheck:async()=>{throw Error('no recheck')}});
+  assert.equal(cancelled.audit.reason,'publisher-failed-or-stopped','a cancelled repair still alerts');
   const noDispatch=await waitForPublication(bankRace,{find:async()=>[],now:()=>0,sleep:async()=>{},recheck:async()=>bankRace});
   assert.equal(noDispatch.audit.reason,'no-active-relevant-publisher','repair verify jobs (no dispatcher) never start another repair');
   const sourceDown=await waitForPublication({...initial,errors:['TWSE 來源日期核對：fetch failed']},{find:async()=>{throw Error('must not look')},dispatch:async()=>{throw Error('must not dispatch')}});
