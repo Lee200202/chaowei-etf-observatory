@@ -13,14 +13,14 @@ export function businessAge(date, now=new Date()) {
   for(let d=new Date(+start+86400000);d<=end;d.setUTCDate(d.getUTCDate()+1))if(d.getUTCDay()%6!==0)age++;
   return age;
 }
-// Network errors and 5xx/429 are retried once after a pause; a second failure is reported.
-export async function publicJson(url, {retryDelay=15000}={}) {
+// Network errors and 5xx/429 are retried twice (after 15 s, then 45 s); a third failure is reported.
+export async function publicJson(url, {retryDelay=15000,attempts=3}={}) {
   for(let attempt=0;;attempt++){
     let response;
     try{response=await fetch(url,{signal:AbortSignal.timeout(60000)})}
-    catch(e){if(attempt)throw e;await new Promise(r=>setTimeout(r,retryDelay));continue}
+    catch(e){if(attempt>=attempts-1)throw e;await new Promise(r=>setTimeout(r,retryDelay*(attempt?3:1)));continue}
     if(!response.ok){
-      if(!attempt&&(response.status>=500||response.status===429)){await new Promise(r=>setTimeout(r,retryDelay));continue}
+      if(attempt<attempts-1&&(response.status>=500||response.status===429)){await new Promise(r=>setTimeout(r,retryDelay*(attempt?3:1)));continue}
       throw Error('HTTP '+response.status+' '+new URL(url).pathname);
     }
     return response.json();

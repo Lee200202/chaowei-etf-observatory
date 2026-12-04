@@ -16,12 +16,26 @@ async function collect(){
   if(!Array.isArray(report.errors)||Boolean(result.code)!==Boolean(report.errors.length))throw Error('巡檢結論與報告不一致');
   return report;
 }
-const initial=await collect();
+let initial=await collect();
+// Upstream unreachable (e.g. 2026-12-02 "TWSE 來源日期核對：fetch failed") is not stale data:
+// collect once more after three minutes before judging. Other errors go straight on.
+const unreachable=e=>/fetch failed|HTTP 5\d\d|HTTP 429|timeout|aborted|無回應/i.test(e);
+let networkRetry=null;
+if(initial.errors?.length&&initial.errors.every(unreachable)){
+  networkRetry={firstErrors:initial.errors,at:new Date().toISOString()};
+  console.log('來源暫時無法連線，3 分鐘後重新完整巡檢：'+initial.errors.join('; '));
+  await new Promise(r=>setTimeout(r,180000));
+  initial=await collect();
+}
 let status;
 try{status=githubPublishers({repository:process.env.GITHUB_REPOSITORY,selfRunId:process.env.GITHUB_RUN_ID,token:process.env.GH_TOKEN,api:process.env.GITHUB_API_URL})}
 catch(e){status={find:async()=>{throw e}}}
-const {report,audit}=await waitForPublication(initial,{...status,recheck:collect});
-report.publicationWait=audit;
+// Only the scheduled/triggered health workflow may start a repair (REPAIR_DISPATCH=1); repair
+// workflows verifying themselves only wait, so a failed repair cannot start another one.
+const {dispatch,...lookup}=status;
+const {report,audit}=await waitForPublication(initial,{...lookup,dispatch:process.env.REPAIR_DISPATCH==='1'?dispatch:undefined,recheck:collect});
+report.publicationWait=audit;if(networkRetry)report.networkRetry=networkRetry;
+if(audit.repairs)console.log('自動修復：'+audit.repairs.map(r=>r.name+' '+r.url).join('；'));
 await writeFile('action-health/freshness.json',JSON.stringify(report,null,2));
 console.table(report.series);
 console.log('發布等待：'+audit.reason+(audit.attempted?'；'+Math.round(audit.elapsedMs/1000)+'秒':''));

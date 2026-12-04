@@ -9,12 +9,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
+  # write: start the matching repair workflow (bank backup / closing data / deploy) when a publication gap has no running publisher.
+  actions: write
 jobs:
   verify:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Room for a 3-minute network recheck plus a bounded 15-minute repair wait.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         timeout-minutes: 3
@@ -36,6 +38,7 @@ jobs:
       - run: node scripts/check-published-market.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+          REPAIR_DISPATCH: "1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
