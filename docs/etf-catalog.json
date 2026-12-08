@@ -1,6 +1,6 @@
 {
   "source": "https://www.twse.com.tw/zh/ETFortune/ajaxProductsResult",
-  "updated": "2026-12-08",
+  "updated": "2026-12-09",
   "etfs": [
     {
       "code": "00400A",
@@ -144,6 +144,22 @@
       "type": "active",
       "note": "主動管理",
       "listingDate": "2026-11-19",
+      "market": "TWSE"
+    },
+    {
+      "code": "00421A",
+      "name": "主動摩根日本鑫收",
+      "type": "active",
+      "note": "主動管理",
+      "listingDate": "2026-12-09",
+      "market": "TWSE"
+    },
+    {
+      "code": "00422A",
+      "name": "主動摩根歐洲鑫收",
+      "type": "active",
+      "note": "主動管理",
+      "listingDate": "2026-12-09",
       "market": "TWSE"
     },
     {
