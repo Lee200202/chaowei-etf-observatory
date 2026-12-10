@@ -1,6 +1,6 @@
 {
   "source": "https://www.twse.com.tw/zh/ETFortune/ajaxProductsResult",
-  "updated": "2026-12-09",
+  "updated": "2026-12-10",
   "etfs": [
     {
       "code": "00400A",
@@ -1832,6 +1832,14 @@
       "type": "passive",
       "note": "臺灣指數公司彭博台美動能多資產平衡指數",
       "listingDate": "2025-12-26",
+      "market": "TWSE"
+    },
+    {
+      "code": "009830",
+      "name": "中信金屬及礦業",
+      "type": "passive",
+      "note": "標普金屬及礦業精選行業指數",
+      "listingDate": "2026-12-10",
       "market": "TWSE"
     },
     {
