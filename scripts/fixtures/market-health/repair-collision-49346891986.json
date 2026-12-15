@@ -1,0 +1,325 @@
+{
+ "checkedAt": "2026-12-14T17:22:51.909Z",
+ "errors": [
+  "history/market 落後 TWSE 已公布資料：2026-12-11 < 2026-12-14",
+  "history/0050 落後 TWSE 已公布資料：2026-12-11 < 2026-12-14",
+  "fx 落後 央行 已公布資料：2026-12-11 < 2026-12-14",
+  "官股靜態備份落後雲端：2026-12-11 < 2026-12-14",
+  "官股網站與雲端數值／日期不同：2026-12-14",
+  "大盤 非交易時段的正式收盤缺失或落後：2026-12-11 / 2026-12-14",
+  "0050 非交易時段的正式收盤缺失或落後：2026-12-11 / 2026-12-14"
+ ],
+ "runs": [
+  {
+   "id": 49346946097,
+   "name": "Deploy ETF observatory",
+   "status": "completed",
+   "conclusion": "failure",
+   "head_branch": "main",
+   "head_repository": {
+    "full_name": "Lee200202/chaowei-etf-observatory"
+   },
+   "html_url": "https://github.com/Lee200202/chaowei-etf-observatory/actions/runs/49346946097",
+   "jobs": [
+    {
+     "name": "build",
+     "status": "completed",
+     "conclusion": "failure",
+     "runner_id": 1000005284,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/setup-node@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh ETF catalogue",
+       "conclusion": "success"
+      },
+      {
+       "name": "Append TWSE daily history (ETF K lines and market turnover)",
+       "conclusion": "success"
+      },
+      {
+       "name": "Append intraday turnover profile (same-time volume comparison)",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh ETF cash dividends",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh ETF institutional trading and foreign ownership",
+       "conclusion": "success"
+      },
+      {
+       "name": "Append market-wide margin balance",
+       "conclusion": "success"
+      },
+      {
+       "name": "Append TDCC weekly ETF ownership distribution",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh official daily snapshots",
+       "conclusion": "success"
+      },
+      {
+       "name": "Append Brent futures near-month settlement (FinMind / TAIFEX BRF)",
+       "conclusion": "success"
+      },
+      {
+       "name": "Update Brent daily closes (Yahoo Finance BZ=F)",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh TAIFEX options PCR and mini-TAIEX retail long/short ratio",
+       "conclusion": "success"
+      },
+      {
+       "name": "Back up public cloud bank history",
+       "conclusion": "success"
+      },
+      {
+       "name": "Refresh Cboe VIX daily closes",
+       "conclusion": "success"
+      },
+      {
+       "name": "Check pipeline syntax and failure classification",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run npm run history:validate",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run npm run build:pages",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run npm run build:gas",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run npm run test:upgrade",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run npm run test:gas",
+       "conclusion": "success"
+      },
+      {
+       "name": "Record data refresh failures",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/upload-artifact@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Save refreshed snapshots",
+       "conclusion": "failure"
+      },
+      {
+       "name": "Run actions/configure-pages@v5",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Run actions/upload-pages-artifact@v3",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Post Run actions/setup-node@v4",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Post Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "deploy",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "steps": []
+    }
+   ]
+  },
+  {
+   "id": 49346990299,
+   "name": "Refresh Taiwan closing data",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "head_branch": "main",
+   "head_repository": {
+    "full_name": "Lee200202/chaowei-etf-observatory"
+   },
+   "html_url": "https://github.com/Lee200202/chaowei-etf-observatory/actions/runs/49346990299",
+   "jobs": [
+    {
+     "name": "gate",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000005285,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/download-artifact@v4",
+       "conclusion": "skipped"
+      },
+      {
+       "name": "Run actions/github-script@v7",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "refresh",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000005287,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/setup-node@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run node scripts/test-closing-recovery.mjs",
+       "conclusion": "success"
+      },
+      {
+       "name": "Fetch official CBC closes and missing TWSE margin days",
+       "conclusion": "success"
+      },
+      {
+       "name": "Commit only the verified closing series",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post Run actions/setup-node@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "publish",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "steps": []
+    },
+    {
+     "name": "verify",
+     "status": "completed",
+     "conclusion": "skipped",
+     "runner_id": null,
+     "steps": []
+    }
+   ]
+  },
+  {
+   "id": 49347015588,
+   "name": "Refresh bank static backup",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "head_branch": "main",
+   "head_repository": {
+    "full_name": "Lee200202/chaowei-etf-observatory"
+   },
+   "html_url": "https://github.com/Lee200202/chaowei-etf-observatory/actions/runs/49347015588",
+   "jobs": [
+    {
+     "name": "backup",
+     "status": "completed",
+     "conclusion": "success",
+     "runner_id": 1000005286,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Run actions/setup-node@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Copy and validate cloud bank history",
+       "conclusion": "success"
+      },
+      {
+       "name": "Commit only bank backup files",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post Run actions/setup-node@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Post Run actions/checkout@v4",
+       "conclusion": "success"
+      },
+      {
+       "name": "Complete job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "name": "publish",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "runner_id": 0,
+     "steps": []
+    }
+   ]
+  }
+ ]
+}

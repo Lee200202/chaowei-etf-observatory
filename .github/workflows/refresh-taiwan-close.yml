@@ -72,12 +72,13 @@ jobs:
         with:
           node-version: '24'
       - run: node scripts/test-closing-recovery.mjs
+      - run: node scripts/test-repair-collision.mjs
       - name: Fetch official CBC closes and missing TWSE margin days
         run: |
           node scripts/update-macro-snapshots.mjs
           node scripts/update-margin.mjs --older 0
           cp pages-data/history/margin.json docs/data/history/margin.json
-          node --input-type=module -e "import fs from 'node:fs'; const market=JSON.parse(fs.readFileSync('pages-data/history/market.json'));const margin=JSON.parse(fs.readFileSync('pages-data/history/margin.json'));if(margin.latest<market.rows.at(-1)[0])throw Error('TWSE margin still missing latest confirmed close: '+margin.latest);"
+          node scripts/check-margin.mjs
       - id: save
         name: Commit only the verified closing series
         run: |

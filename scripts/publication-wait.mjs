@@ -19,12 +19,21 @@ export function publicationGaps(errors){
   }
   return [...new Set(gaps)];
 }
+// GitHub keeps only the newest waiting job of a concurrency group and cancels the older one before a
+// runner is assigned (2026-12-14 17:23 UTC, runs 49346990299 and 49347015588). The data is already on
+// main, so this is neither a success nor a failure: only a new look at the site can tell.
+function supersededPublish(phase,jobs){
+  const of=names=>jobs.filter(j=>names.includes(j.name)),prepare=of(phase.prepare),publish=of(phase.publish);
+  return prepare.length>0&&prepare.every(j=>j.status==='completed'&&j.conclusion==='success')
+    &&publish.length>0&&publish.every(j=>j.status==='completed'&&j.conclusion==='cancelled'&&j.runner_id===0&&!j.steps?.length);
+}
 export function publisherState(run,jobs,{repository,selfRunId}){
   const phase=phases[run.name];
   if(!phase||run.head_branch!=='main'||run.head_repository?.full_name!==repository||String(run.id)===String(selfRunId))return null;
   const relevant=jobs.filter(j=>[...phase.prepare,...phase.publish].includes(j.name));
   let state='inactive';
-  if(relevant.some(j=>j.status==='completed'&&!['success','skipped'].includes(j.conclusion)))state='failed';
+  if(supersededPublish(phase,relevant))state='superseded';
+  else if(relevant.some(j=>j.status==='completed'&&!['success','skipped'].includes(j.conclusion)))state='failed';
   else if(relevant.some(j=>phase.publish.includes(j.name)&&j.status==='completed'&&j.conclusion==='success'))state='success';
   else if(run.status!=='completed'&&relevant.some(j=>['in_progress','queued','waiting','pending'].includes(j.status)))state='active';
   else if(run.status==='completed'&&!['success','skipped'].includes(run.conclusion))state='failed';
@@ -35,7 +44,12 @@ export function relevantWorkflow(name,gaps){return gaps.some(g=>workflows[g]?.in
 // Repair workflows the check may start itself when no publisher is running (GitHub cron delays of 2h+
 // left the 2026-12-03 check with a cloud date the backup had not copied yet, and nothing to wait for).
 export const repairWorkflows={bank:'refresh-bank.yml',fx:'refresh-taiwan-close.yml',market:'deploy-pages.yml'};
-export async function waitForPublication(initial,{find,inspect,recheck,dispatch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=120000,repairTimeoutMs=900000,pollMs=15000}){
+// The full deploy also refreshes CBC and the bank backup. Starting the small repairs beside it on
+// 2026-12-14 made them conflict on fx.json and cancel each other's publish, so it then runs alone.
+export function repairFiles(gaps){
+  return gaps.includes('market')?[repairWorkflows.market]:[...new Set(gaps.map(g=>repairWorkflows[g]).filter(Boolean))];
+}
+export async function waitForPublication(initial,{find,inspect,recheck,dispatch,now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms)),timeoutMs=120000,repairTimeoutMs=900000,pollMs=15000,supersededChecks=3,supersededPollMs=60000}){
   const gaps=publicationGaps(initial.errors);
   const audit={attempted:false,timeoutMs,originalErrors:[...(initial.errors||[])],observations:[]};
   if(!initial.errors?.length)return{report:initial,audit:{...audit,reason:'already-current'}};
@@ -57,8 +71,9 @@ export async function waitForPublication(initial,{find,inspect,recheck,dispatch,
     if(!gaps.every(g=>runs.some(r=>workflows[g].includes(r.name))))return failed('no-active-relevant-publisher');
     audit.attempted=true;
     audit.startedAt=new Date(started).toISOString();
+    let checks=0;
     while(now()<deadline){
-      await sleep(Math.min(pollMs,deadline-now()));
+      await sleep(Math.min(checks?supersededPollMs:pollMs,deadline-now()));
       if(now()>=deadline)return failed('publication-timeout',audit.repairs?'自動修復未在 '+Math.round(repairTimeoutMs/60000)+' 分鐘內完成發布，資料仍須確認':'等待相關發布已達兩分鐘上限，資料仍須確認');
       const repairIds=new Set((audit.repairs||[]).map(x=>String(x.id)));
       // A started repair that finished successfully with nothing new to publish (publish job skipped) goes to the recheck,
@@ -67,6 +82,12 @@ export async function waitForPublication(initial,{find,inspect,recheck,dispatch,
       audit.observations.push({at:new Date(now()).toISOString(),runs:states});
       if(states.length!==runs.length||states.some(r=>!r||r.state==='failed'||r.state==='inactive'))return failed('publisher-failed-or-stopped','相關發布失敗、取消或未完成發布，保留資料不一致告警');
       if(states.some(r=>r.state==='active'))continue;
+      if(states.some(r=>r.state==='superseded')){
+        // The job that took its place may still be publishing: look at the site a few times, then alert.
+        const report=await recheck();checks++;
+        if(report.errors.length&&checks<supersededChecks&&now()<deadline)continue;
+        return{report,audit:{...audit,reason:report.errors.length?'superseded-and-still-inconsistent':'superseded-and-rechecked',elapsedMs:now()-started,recheckedAt:report.checkedAt}};
+      }
       if(states.every(r=>r.state==='success')){
         // A new full collection, not a rewritten old report, decides whether the site is now current.
         const elapsedMs=now()-started,report=await recheck();
@@ -99,7 +120,7 @@ export function githubPublishers({repository,selfRunId,token,api='https://api.gi
     // Start each needed repair once. A repair that already succeeded in the last 30 minutes is not
     // started again: the gap is then real and must alert (this also stops any check/repair loop).
     dispatch:async(gaps,deadline,{sleep=ms=>new Promise(r=>setTimeout(r,ms))}={})=>{
-      const files=[...new Set(gaps.map(g=>repairWorkflows[g]).filter(Boolean))],started=[];
+      const files=repairFiles(gaps),started=[];
       for(const file of files){
         const recent=await recentDispatches(file,deadline),cutoff=now()-30*60000;
         const running=recent.find(r=>r.status!=='completed');
