@@ -725,7 +725,7 @@ function chartOptions(){
     grid:{vertLines:{color:c.grid},horzLines:{color:c.grid}},rightPriceScale:{borderColor:c.border,minimumWidth:Math.round(72*uiFontScale())},
     timeScale:{borderColor:c.border,rightOffset:0,minBarSpacing:0.05,fixLeftEdge:true,fixRightEdge:true},
     crosshair:{mode:0},localization:{locale:'zh-TW',dateFormat:'yyyy-MM-dd'},
-    handleScroll:{mouseWheel:false,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:false}},kineticScroll:{touch:true,mouse:false}};
+    handleScroll:{mouseWheel:false,pressedMouseMove:false,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:false}},kineticScroll:{touch:true,mouse:false}};
 }
 function buildCharts(){
   if(lwc||!window.LightweightCharts)return lwc;
@@ -760,6 +760,8 @@ function buildCharts(){
     for(const to of visiblePanes())if(to!==from)to.timeScale().setVisibleLogicalRange(r);
     lwc.syncing=false;
   });
+  const zoom={count:()=>lwc.data.length,home:()=>setVisible(chartRange)};
+  ChartZoom.native($('chart'),main,zoom);ChartZoom.native($('volChart'),vol,zoom);for(const k of OSC_KEYS)ChartZoom.native($('chart'+OSC_ID[k]),oscCharts[k],zoom);
   main.subscribeCrosshairMove(p=>updateLegend(p?.logical));
   main.subscribeClick(p=>window.chaoweiPins?.onChartClick(p));
   let waveMarkerFrame=0;
@@ -826,7 +828,7 @@ drawChart=function(keepView=false){
   if(oscOn('macd'))guide(s.dif,0,'');
   if(old)main.timeScale().setVisibleLogicalRange(old);else setVisible(chartRange);
   requestAnimationFrame(()=>{const r=main.timeScale().getVisibleLogicalRange();if(!r)return;for(const c of visiblePanes())if(c!==main)c.timeScale().setVisibleLogicalRange(r)});
-  $('chartCaption').textContent=`紅漲綠跌 · 量：張${volumeAdjusted()?'（分割前已換算）':''}${provisional?(liveQuote.isClose?' · 末根為今日收盤報價，待日 K 正本':' · 末根為盤中暫值'):''} · 滾輪縮放、拖曳平移`;
+  $('chartCaption').textContent=`紅漲綠跌 · 量：張${volumeAdjusted()?'（分割前已換算）':''}${provisional?(liveQuote.isClose?' · 末根為今日收盤報價，待日 K 正本':' · 末根為盤中暫值'):''} · 滾輪縮放、拖曳框選放大、Shift＋拖曳平移`;
   $('chart').setAttribute('aria-label',all.length?`${selected} ${ivName()} K，${all[0].date} 至 ${all.at(-1).date}`:'尚未取得 K 線資料');
   risePriceCharts();
   updateLegend(null);renderTechRead(provisional?all.slice(0,-1):all,provisional?technical(all.slice(0,-1)):tech);
@@ -1274,7 +1276,7 @@ const ChartReadouts=(()=>{
     // Large charts: the readout overlays the chart's top band, so it is shown only while the crosshair is on the chart.
     clear(){float.hidden=true;header.hidden=true}};
   }
-  function svg({host,plot,dates,x,height,read,group,onInspect,bars=[],mini=false}){
+  function svg({host,plot,dates,x,height,read,group,onInspect,bars=[],mini=false,dateText=d=>d}){
     const panel=hud(host,{mini}),NS='http://www.w3.org/2000/svg',line=document.createElementNS(NS,'line');
     line.setAttribute('class','readout-crosshair');line.setAttribute('y1',0);line.setAttribute('y2',height);line.setAttribute('visibility','hidden');plot.append(line);
     plot.setAttribute('tabindex','0');plot.setAttribute('aria-describedby',panel.header.id);
@@ -1282,7 +1284,7 @@ const ChartReadouts=(()=>{
     function show(i,source='initial',point){
       index=Math.max(0,Math.min(dates.length-1,i));
       const date=dates[index];if(!date)return;
-      panel.show(date,read(index),point);line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));line.setAttribute('visibility','visible');
+      panel.show(dateText(date),read(index),point);line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));line.setAttribute('visibility','visible');
       for(const bar of previous)bar.classList.remove('readout-active-bar');
       previous=bars[index]||[];for(const bar of previous)bar.classList.add('readout-active-bar');
       if(source!=='initial'&&source!=='sync')onInspect?.(date,source);
@@ -1299,8 +1301,9 @@ const ChartReadouts=(()=>{
     plot.addEventListener('pointerdown',e=>{start={x:e.clientX,y:e.clientY};horizontal=false;inspect(e,'select')});
     plot.addEventListener('pointermove',e=>{
       if(e.pointerType==='touch'&&!start)return;
-      if(start&&Math.abs(e.clientX-start.x)>8&&Math.abs(e.clientX-start.x)>Math.abs(e.clientY-start.y)){
-        horizontal=true;plot.setPointerCapture(e.pointerId);
+      if(e.pointerType==='mouse'&&!e.buttons)start=null;
+      if(start&&(mini||e.pointerType!=='mouse')&&Math.abs(e.clientX-start.x)>8&&Math.abs(e.clientX-start.x)>Math.abs(e.clientY-start.y)){
+        horizontal=true;try{plot.setPointerCapture(e.pointerId)}catch{}
         const card=host.closest('.matrix-card,.factor');if(card)card.dataset.scrubUntil=String(Date.now()+600);
       }
       if(e.pointerType==='touch'&&start&&!horizontal&&Math.abs(e.clientY-start.y)>8)return;
@@ -1361,6 +1364,123 @@ const ChartReadouts=(()=>{
     }
   }
   return{hud,svg,native,equity,candles,registerMini,bindMini};
+})();
+
+/* One set of gestures for every time chart on the site:
+   drag = draw a box and zoom into it · wheel = zoom at the pointer · Shift + drag = pan · double-click = back to the start.
+   Phones keep one-finger swipes for reading values; two fingers zoom. */
+const ChartZoom=(()=>{
+  const HINT='按住拖曳可框選一段放大；滑鼠滾輪縮放；Shift＋拖曳平移；雙擊還原。手機用雙指縮放。';
+  /* ---- Pure window arithmetic on whole data points (from / to are inclusive indexes) ---- */
+  function clamp(n,from,to,min=3){
+    const size=Math.max(Math.min(min,n),Math.min(n,Math.round(to)-Math.round(from)+1)),a=Math.max(0,Math.min(n-size,Math.round(from)));
+    return{a,b:a+size-1};
+  }
+  // focus and the box edges are fractions (0 to 1) of the plot's width.
+  function scale(n,{a,b},focus,factor,min=3){
+    const size=b-a+1;let next=Math.round(size*factor);if(next===size)next+=factor>1?1:-1;next=Math.max(Math.min(min,n),Math.min(n,next));
+    const from=a+size*focus-next*focus;return clamp(n,from,Math.round(from)+next-1,min);
+  }
+  function box(n,{a,b},f0,f1,min=3){
+    const size=b-a+1;let from=a+Math.floor(Math.min(f0,f1)*size),to=a+Math.ceil(Math.max(f0,f1)*size)-1;
+    if(to-from+1<min){const mid=(from+to)/2;from=Math.round(mid-(min-1)/2);to=from+min-1}
+    return clamp(n,from,to,min);
+  }
+  const shift=(n,{a,b},by)=>clamp(n,a+Math.round(by),a+Math.round(by)+b-a);
+  // Days before the first real reading (blank, or zero in every series) are not drawn; nor are blank days at the end.
+  function trim(input){
+    const lines=[...input.series,input.line].filter(Boolean).map(s=>s.data),n=input.dates.length;let a=0,b=n-1;
+    while(a<n&&lines.every(d=>!Number.isFinite(d[a])||d[a]===0))a++;
+    if(a===n)return input;
+    while(b>a&&lines.every(d=>!Number.isFinite(d[b])))b--;
+    return a===0&&b===n-1?input:cut(input,a,b);
+  }
+  function cut(input,a,b){
+    const part=s=>s?{...s,data:s.data.slice(a,b+1)}:s;
+    return{...input,dates:input.dates.slice(a,b+1),series:input.series.map(part),line:part(input.line),right:part(input.right)};
+  }
+
+  /* ---- Gestures ---- */
+  const bound=new WeakMap();
+  function band(host){
+    const node=document.createElement('div');node.className='zoom-box';const text=document.createElement('span');node.append(text);host.append(node);
+    return{set(x0,x1,top,height,label){node.style.left=Math.min(x0,x1)+'px';node.style.width=Math.abs(x1-x0)+'px';node.style.top=top+'px';node.style.height=height+'px';text.textContent=label||''},remove(){node.remove()}};
+  }
+  /* api: plot() → {left,right,top,bottom} in client pixels, select(f0,f1), zoom(focus,factor), pan(fraction), reset(),
+     full(), label(f0,f1), pinch (false when the chart library already handles two fingers). */
+  function gestures(host,api){
+    if(bound.has(host)){bound.get(host).api=api;return}
+    const state={api};bound.set(host,state);host.classList.add('zoom-host');
+    let press=null,mark=null;const fingers=new Map();let spread=0;
+    const at=(x,p)=>Math.max(0,Math.min(1,(x-p.left)/Math.max(1,p.right-p.left)));
+    const inside=(e,p)=>p&&e.clientX>=p.left&&e.clientX<=p.right&&e.clientY>=p.top&&e.clientY<=p.bottom;
+    host.addEventListener('wheel',e=>{
+      const p=state.api.plot();if(!p)return;const unit=e.deltaMode===1?16:1,dx=e.deltaX*unit,dy=e.deltaY*unit;
+      if(Math.abs(dx)>Math.abs(dy)){e.preventDefault();e.stopPropagation();state.api.pan(dx/Math.max(1,p.right-p.left));return}
+      e.stopPropagation();
+      // Everything is already on screen: let the page scroll on instead of trapping the wheel.
+      if(!dy||dy>0&&state.api.full())return;
+      e.preventDefault();state.api.zoom(at(e.clientX,p),Math.max(.75,Math.min(1.35,Math.exp(dy*.0022))));
+    },{passive:false,capture:true});
+    const stop=()=>{press=null;mark?.remove();mark=null;host.classList.remove('zoom-panning','zoom-drawing')};
+    host.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='touch'){
+        if(state.api.pinch===false)return;fingers.set(e.pointerId,[e.clientX,e.clientY]);
+        if(fingers.size===2){const[q,r]=[...fingers.values()];spread=Math.hypot(q[0]-r[0],q[1]-r[1])}return;
+      }
+      if(e.button!==0||e.target.closest?.('button,input,select,a,label,.measure-surface'))return;
+      const p=state.api.plot();if(!inside(e,p))return;
+      press={x:e.clientX,last:e.clientX,p,pan:e.shiftKey,moved:false,id:e.pointerId};
+    },{capture:true});
+    window.addEventListener('pointermove',e=>{
+      if(fingers.has(e.pointerId)){
+        fingers.set(e.pointerId,[e.clientX,e.clientY]);if(fingers.size!==2)return;
+        const p=state.api.plot(),[q,r]=[...fingers.values()],now=Math.hypot(q[0]-r[0],q[1]-r[1]);
+        if(p&&spread>0&&Math.abs(Math.log(now/spread))>.1){state.api.zoom(at((q[0]+r[0])/2,p),spread/Math.max(1,now));spread=now}return;
+      }
+      if(!press||e.pointerId!==press.id)return;
+      if(!host.isConnected||!(e.buttons&1)){stop();return}
+      if(!press.moved&&Math.abs(e.clientX-press.x)<6)return;press.moved=true;
+      if(press.pan){host.classList.add('zoom-panning');state.api.pan((press.last-e.clientX)/Math.max(1,press.p.right-press.p.left));press.last=e.clientX;return}
+      const p=press.p,h=host.getBoundingClientRect(),x=Math.max(p.left,Math.min(p.right,e.clientX));
+      mark||=band(host);host.classList.add('zoom-drawing');mark.set(press.x-h.left-host.clientLeft,x-h.left-host.clientLeft,p.top-h.top-host.clientTop,p.bottom-p.top,state.api.label?.(at(Math.min(press.x,x),p),at(Math.max(press.x,x),p)));
+    });
+    const end=e=>{
+      fingers.delete(e.pointerId);if(!press||e.pointerId!==press.id)return;const was=press;stop();
+      if(!was.moved||e.type==='pointercancel')return;
+      // The release must not count as a click (pins, crosshair selection).
+      const swallow=c=>{c.stopPropagation();c.preventDefault()};host.addEventListener('click',swallow,{capture:true,once:true});setTimeout(()=>host.removeEventListener('click',swallow,{capture:true}),0);
+      if(!was.pan&&Math.abs(e.clientX-was.x)>=8)state.api.select(at(Math.min(was.x,e.clientX),was.p),at(Math.max(was.x,e.clientX),was.p));
+    };
+    window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+    window.addEventListener('keydown',e=>{if(e.key==='Escape'&&press)stop()});
+    host.addEventListener('dblclick',e=>{if(e.target.closest?.('button,input,select,a,label,.measure-surface')||!inside(e,state.api.plot()))return;state.api.reset()});
+  }
+  // Plot area of an SVG that records its own left and right edge (data-plot-left / data-plot-right, in viewBox units).
+  function svgPlot(svg){
+    if(!svg?.isConnected)return null;const r=svg.getBoundingClientRect(),k=r.width/Math.max(1,svg.viewBox.baseVal.width);
+    return{left:r.left+Number(svg.dataset.plotLeft)*k,right:r.left+Number(svg.dataset.plotRight)*k,top:r.top,bottom:r.bottom};
+  }
+  /* Price, volume, indicator, backtest and whiteboard charts (Lightweight Charts). count() = number of bars,
+     home() = return to the range the page chose. Linked panes follow through their own range sync. */
+  function native(host,chart,{count,home}){
+    // The library applies a range on its next frame; until then quick steps build on the range just asked for.
+    let asked=null,timer=0;const ts=()=>chart.timeScale(),range=()=>asked||ts().getVisibleLogicalRange();
+    const pane=()=>host.querySelector('.tv-lightweight-charts');
+    // A pane whose time axis is hidden reports no width, so take the part left of the price axis.
+    const width=()=>ts().width()||Math.max(0,(pane()?.clientWidth||0)-chart.priceScale('right').width());
+    const set=(from,span)=>{const n=count(),size=Math.max(Math.min(5,n),Math.min(n,span)),a=Math.max(-.5,Math.min(n-.5-size,from));asked={from:a,to:a+size};clearTimeout(timer);timer=setTimeout(()=>{asked=null},80);ts().setVisibleLogicalRange(asked)};
+    const day=x=>{const t=ts().coordinateToTime(x);return!t?'':typeof t==='string'?t:[t.year,String(t.month).padStart(2,'0'),String(t.day).padStart(2,'0')].join('-')};
+    gestures(host,{pinch:false,
+      plot(){const el=pane();if(!el||!range())return null;const r=el.getBoundingClientRect();return{left:r.left,right:r.left+width(),top:r.top,bottom:r.bottom-ts().height()}},
+      select(f0,f1){const r=range();if(!r)return;const w=r.to-r.from;let a=r.from+f0*w,s=(f1-f0)*w;if(s<5){a-=(5-s)/2;s=5}set(a,s)},
+      zoom(focus,factor){const r=range();if(!r)return;const w=r.to-r.from,next=Math.max(5,w*factor);set(r.from+(w-next)*focus,next)},
+      pan(by){const r=range();if(r)set(r.from+by*(r.to-r.from),r.to-r.from)},
+      full(){const r=range();return!r||r.to-r.from>=count()-1},
+      label(f0,f1){const w=width(),a=day(f0*w),b=day(f1*w);return a&&b?a+' 至 '+b:''},
+      reset(){asked=null;home?home():ts().fitContent()}});
+  }
+  return{HINT,clamp,scale,box,shift,trim,cut,gestures,svgPlot,native,band};
 })();
 
 // Pure: the rows a chip chart draws. range = number of trading days; 0 = everything, as monthly totals.
@@ -1487,9 +1607,13 @@ function renderChip(){
   const foot=document.createElement('p');foot.className='small chip-cumulative';foot.textContent=`近 ${prior.length} 個已取得交易日：外陸資累計買賣超 ${(sum>0?'+':'')+sharesToLots(sum)}。投信、政府持有多少單位未由此報表提供。`;
   node.append(foot);
   // 0 = every saved day, drawn by month so ten years stay readable.
-  const range=[20,60,120,240,0].includes(settings.chipRange)?settings.chipRange:60,monthly=range===0;
+  const range=[20,60,120,240,0].includes(settings.chipRange)?settings.chipRange:60;
   chipSplits=splitKey();
-  const history=ChipHistory.series(chipRows.filter(x=>x[0]<=day),{range,adjustments:historyMeta?.adjustments});
+  // Both charts hold the whole history: the buttons only choose the first view, so zooming out always reaches the
+  // oldest saved day. Wide views use monthly totals; zooming in to about a year switches to daily bars.
+  const past=chipRows.filter(x=>x[0]<=day),adjustments=historyMeta?.adjustments;
+  const daily=ChipHistory.series(past,{range:Infinity,adjustments}),months=ChipHistory.series(past,{range:0,adjustments});
+  const view=range?{from:daily[Math.max(0,daily.length-range)][0],to:day}:null;
   const seg=document.createElement('div');seg.className='segment chip-range';seg.setAttribute('aria-label','趨勢期間');
   seg.innerHTML=[[20,'20 日'],[60,'60 日'],[120,'120 日'],[240,'1 年'],[0,'全部']].map(([n,text])=>`<button type="button" data-range="${n}" class="${n===range?'active':''}" aria-pressed="${n===range}">${text}</button>`).join('');
   seg.addEventListener('click',e=>{const b=e.target.closest('[data-range]');if(!b)return;settings.chipRange=Number(b.dataset.range);save();renderChip()});
@@ -1497,22 +1621,26 @@ function renderChip(){
   const width=Math.max(280,Math.round(node.clientWidth||600));
   // 三大法人: stacked bars per day (buying above zero, selling below), the day's total as a line.
   const lots=v=>Number.isFinite(v)?v/1000:null;
-  node.append(chipChart({title:monthly?'三大法人每月買賣超':'三大法人每日買賣超',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'stack',
+  const flow=(history,monthly)=>({title:monthly?'三大法人每月買賣超':'三大法人每日買賣超',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'stack',
     series:[{name:'外陸資',color:'#d74640',data:history.map(r=>lots(r[1]))},{name:'投信',color:'#18a49b',data:history.map(r=>lots(r[2]))},{name:'自營商',color:'#e3a052',data:history.map(r=>lots(r[3]))}],
-    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',onInspect:monthly?undefined:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)}));
+    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',syncGroup:'chip',dateText:monthly?d=>d.slice(0,7)+' 全月合計':undefined,onInspect:monthly?undefined:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)});
+  node.append(chipChart({...flow(months,true),finer:flow(daily,false),view}));
   // 融資: balance as an area, the ETF close (split-adjusted) as a dashed line on its own right-hand scale.
-  const closeBy=new Map(bars.map(b=>[b.date,b.close])),margin=history.map(r=>Number.isFinite(r[7])?r[7]:null);
-  const firstM=margin.find(Number.isFinite),lastM=[...margin].reverse().find(Number.isFinite);
-  node.append(chipChart({title:'融資餘額趨勢',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'area',
-    series:[{name:'融資餘額',color:'#0e7490',data:margin}],right:{name:`${selected} 收盤`,color:'#9aa5ab',data:history.map(r=>closeBy.get(r[0])??null)},
-    note:Number.isFinite(firstM)&&Number.isFinite(lastM)?`區間變化 ${lastM>=firstM?'+':''}${fmt(lastM-firstM,0)} 張（${firstM?(lastM>=firstM?'+':'')+fmt((lastM/firstM-1)*100,1)+'%':'—'}）`:''}));
+  const closeBy=new Map(bars.map(b=>[b.date,b.close]));
+  const change=data=>{const known=data.filter(Number.isFinite),a=known[0],b=known.at(-1);return known.length?`區間變化 ${b>=a?'+':''}${fmt(b-a,0)} 張（${a?(b>=a?'+':'')+fmt((b/a-1)*100,1)+'%':'—'}）`:''};
+  const balance=(history,monthly)=>({title:'融資餘額趨勢',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'area',
+    series:[{name:'融資餘額',color:'#0e7490',data:history.map(r=>Number.isFinite(r[7])?r[7]:null)}],right:{name:`${selected} 收盤`,color:'#9aa5ab',data:history.map(r=>closeBy.get(r[0])??null)},
+    note:change,syncGroup:'chip'});
+  node.append(chipChart({...balance(months,true),finer:balance(daily,false),view}));
   const m=document.createElement('p');m.className='small chip-daily-margin';m.textContent=`${day} 融資餘額 ${Number.isFinite(row[7])?fmt(row[7],0)+' 張':'暫無資料'} · 融券餘額 ${Number.isFinite(row[8])?fmt(row[8],0)+' 張':'暫無資料'}`;node.append(m);
   chipReading(day);updateWeights();
 }
 /* Small SVG trend chart drawn at the card's real pixel width, so labels stay legible on phones.
    kind 'stack': series stacked above/below zero plus an optional total line; kind 'area': one filled line
    plus an optional dashed comparison line on its own right-hand scale. Hover or tap shows that day. */
-function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],format,periodLabel='個交易日',onInspect,height,domain,syncGroup}){
+function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],format,periodLabel='個交易日',onInspect,height,domain,syncGroup,dateText}){
+  // Notes and reference lines may depend on what is on screen, so they can be functions of the visible values.
+  if(typeof note==='function')note=note(series[0].data);if(typeof bands==='function')bands=bands(series[0].data);
   const NS='http://www.w3.org/2000/svg',wrap=document.createElement('div');wrap.className='chip-trend';
   const head=document.createElement('div');head.className='chip-trend-head';head.innerHTML=`<strong></strong><span></span>`;
   head.querySelector('strong').textContent=title;head.querySelector('span').textContent=`${dates[0]||'—'} 至 ${dates.at(-1)||'—'} · 單位：${unit}${note?' · '+note:''}`;wrap.append(head);
@@ -1523,7 +1651,7 @@ function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],
   if(kind==='stack'){lo=0;hi=0;dates.forEach((_,i)=>{let p=0,q=0;for(const s of series){const v=s.data[i];if(v>0)p+=v;else if(v<0)q+=v}hi=Math.max(hi,p,line?.data[i]??0);lo=Math.min(lo,q,line?.data[i]??0)})}
   else{const ref=[...all,...bands.map(b=>b.value)];lo=Math.min(...ref);hi=Math.max(...ref);const pad=(hi-lo)*0.12||Math.abs(hi)*0.05||1;lo-=pad;hi+=pad}
   const span=hi-lo||1,y=v=>T+(hi-v)/span*(H-T-B),x=i=>L+step*(i+0.5);
-  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('role','img');svg.setAttribute('aria-label',`${title}，${dates.length} ${periodLabel}`);
+  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.dataset.plotLeft=L;svg.dataset.plotRight=W-R;svg.setAttribute('role','img');svg.setAttribute('aria-label',`${title}，${dates.length} ${periodLabel}`);
   const el=(tag,attrs,parent=svg)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));parent.append(e);return e};
   const plot=el('g',{'data-tide-base':H-B}),barNodes=dates.map(()=>[]);
   const short=v=>Math.abs(v)>=10000?fmt(v/10000,1)+'萬':fmt(v,Math.abs(v)>=100?0:Math.abs(v)>=10?1:2);
@@ -1564,7 +1692,7 @@ function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],
     const legend=document.createElement('p');legend.className='chip-legend';
     legend.textContent=[...series.map(s=>s.name),line?.name,right?right.name+'（右軸）':''].filter(Boolean).join(' · ');wrap.append(legend);
   }
-  ChartReadouts.svg({host:wrap,plot:svg,dates,x,height:H-B,bars:barNodes,group:syncGroup,onInspect,read:i=>{
+  ChartReadouts.svg({host:wrap,plot:svg,dates,x,height:H-B,bars:barNodes,group:syncGroup,onInspect,dateText,read:i=>{
     const rows=series.map(s=>{
       const value=s.data[i],state=domain?MarketReadout.state(value,domain,unit,unit==='張'?1:2):null;
       return{label:series.length>1?s.name:domain?'':s.name,value:state?.label||(Number.isFinite(value)?valueText(value):'未取得資料'),color:state?.color||s.color};
@@ -1711,7 +1839,7 @@ function renderHolders(code,rows,status=''){
   const controls=document.createElement('div');controls.className='segment';controls.setAttribute('role','group');controls.setAttribute('aria-label','集保歷史期間');
   for(const [id,label]of[['3m','3 個月'],['6m','6 個月'],['1y','1 年'],['2y','2 年'],['all','全部']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=settings.holderRange===id?'active':'';b.setAttribute('aria-pressed',String(settings.holderRange===id));b.addEventListener('click',()=>{settings.holderRange=id;save();renderHolders(code,rows,status)});controls.append(b)}node.append(controls);
   const months={ '3m':3,'6m':6,'1y':12,'2y':24},m=months[settings.holderRange],from=new Date(last[0]+'T00:00:00Z');if(m)from.setUTCMonth(from.getUTCMonth()-m);const visible=m?rows.filter(r=>r[0]>=from.toISOString().slice(0,10)):rows;
-  if(visible.length>=2)node.append(chipChart({title:'大戶持有比例',unit:'%',width:Math.max(280,node.clientWidth||600),dates:visible.map(r=>r[0]),kind:'area',periodLabel:'週快照',series:[{name:'400 張以上',color:'#0e7490',data:visible.map(r=>r[2])},{name:'1,000 張以上',color:'#e3a052',data:visible.map(r=>r[3])}],format:v=>fmt(v,2)+'%'}));
+  if(rows.length>=2)node.append(chipChart({view:{from:visible[0][0],to:last[0]},title:'大戶持有比例',unit:'%',width:Math.max(280,node.clientWidth||600),dates:rows.map(r=>r[0]),kind:'area',periodLabel:'週快照',series:[{name:'400 張以上',color:'#0e7490',data:rows.map(r=>r[2])},{name:'1,000 張以上',color:'#e3a052',data:rows.map(r=>r[3])}],format:v=>fmt(v,2)+'%'}));
   const note=document.createElement('p');note.className='small';note.textContent=`已取得 ${rows.length} 週，${rows[0][0]} 至 ${last[0]}。官網提供約一年歷史；選兩年僅顯示實際已累積資料，不補造缺週。`+(status?' '+status:'');node.append(note);
   if(window.CHAOWEI_HOLDERS){const b=document.createElement('button');b.className='pill mini';b.type='button';b.textContent=holderLoading.has(code)?'歷史讀取中…':'補齊官網一年歷史';b.disabled=holderLoading.has(code);b.addEventListener('click',()=>completeHolderHistory(code,holderGeneration));node.append(b)}
 }
@@ -1780,8 +1908,10 @@ function momentumRender(){
   const y=value=>109-(value-minimum)/span*96;
   const points=series=>series.map((value,i)=>(5+i*470/60).toFixed(1)+','+y(value).toFixed(1)).join(' ');
   const trend=document.createElement('div');trend.className='momentum-trend';trend.innerHTML=`<div class="momentum-legend"><span></span><span> 加權指數</span><small>61 個共同交易日 · 起點＝100</small></div><svg data-tide-plot viewBox="0 0 480 120" preserveAspectRatio="none" role="img"><line x1="0" y1="60" x2="480" y2="60" stroke="currentColor" opacity=".12"/><g data-tide-base="109"><polyline points="${points(marketSeries)}" fill="none" stroke="#8b98a8" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline points="${points(etfSeries)}" fill="none" stroke="#c9413b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>${tideTail(475,y(etfSeries.at(-1)),'#c9413b')}</g></svg>`;
+  // Same readouts and zoom as every other history chart.
+  const replay=chipChart({title:selected+' 與加權指數',unit:'起點＝100',width:Math.max(280,momentumBody.clientWidth||600),dates:recent.map(b=>b.date),kind:'area',series:[{name:selected,color:'#c9413b',data:etfSeries},{name:'加權指數',color:'#8b98a8',data:marketSeries}],format:v=>fmt(v,2)});
   trend.querySelector('span').textContent=' '+selected;trend.querySelector('svg').setAttribute('aria-label',`${selected} 與加權指數近 60 日相對走勢`);
-  momentumBody.append(trend);
+  trend.querySelector('svg').replaceWith(replay);trend.querySelector('.momentum-legend').remove();momentumBody.append(trend);
   const vol=document.createElement('p');vol.className='small';vol.textContent=volRatio==null?'20 日量能比：分割前後張數口徑不同，暫不比較。':`20 日量能比 ${fmt(volRatio,2)} 倍（近 20 日成交股數 ÷ 前 20 日）。`;
   momentumBody.append(vol);
   const caveat=document.createElement('p');caveat.className='small';caveat.textContent='四項條件：ETF 近 20／60 日上漲，且兩段報酬各高於大盤。相對報酬＝ETF 分割還原價漲跌％ − 加權價指數漲跌％。除息期間價格可能失真；這是歷史描述，不是交易訊號，也未納入水位分數。';
@@ -2587,6 +2717,8 @@ function btCharts_(){
     sd:under.addLineSeries({color:'#0e7490',lineWidth:1.8,priceLineVisible:false,priceFormat:{type:'custom',formatter:pc}}),
     dd:under.addLineSeries({color:'#e6a23c',lineWidth:1.2,priceLineVisible:false,priceFormat:{type:'custom',formatter:pc}})};
   under.priceScale('left').applyOptions({visible:false,scaleMargins:{top:0,bottom:0}});
+  const zoom={count:()=>btResult?.series.length||Number($('btEquity').dataset.barCount)||0};
+  ChartZoom.native($('btEquity'),top,zoom);ChartZoom.native($('btUnder'),under,zoom);
   // The two panes share one time axis.
   let syncing=false;for(const [a,b] of [[top,under],[under,top]])a.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(!r||syncing)return;syncing=true;b.timeScale().setVisibleLogicalRange(r);syncing=false});
   // A width change keeps the bar spacing, so a chart first drawn narrow (hidden card, phone, closed panel)
@@ -2834,7 +2966,7 @@ const TOUR_STEPS=[
  ['#matrixView','1. 從總覽選 ETF','首頁是候選 ETF 的盤後總覽。點卡片可進入觀測；主動型與被動型可以分開看，資料日期列在卡片內。'],
  ['#compactTicker','2. 搜尋與換檔','用名稱、代號或追蹤指數搜尋，也可按鍵盤 /。選取後，價格、技術面與回測會一起切換；關閉搜尋可回到原頁。'],
  ['.water-copy','3. 先認識分數','水位是歷史價格位置，分數為 0–5。預設價格低分高，也可反向；它不是勝率。上方可選觀察天數、黃金分割或等距刻度。'],
- ['#chartCard','4. 操作價格與技術圖','滾輪縮放、拖曳平移，按貼合畫面恢復。日、週、月 K 可切換；均線、布林、MACD 等需自行開啟，量測工具可查看漲跌幅與天數。'],
+ ['#chartCard','4. 操作價格與技術圖','滾輪縮放、按住拖曳框選一段放大、Shift＋拖曳平移，雙擊還原。日、週、月 K 可切換；均線、布林、MACD 等需自行開啟，量測工具可查看漲跌幅與天數。'],
  ['#market','5. 補看市場背景','市場刻度獨立成頁。每張卡可展開計分方向、範圍與來源日期；盤後或週資料不會因五分鐘檢查就變成即時行情。'],
  ['.board-palette','6. 拖拉自己的條件','策略白板預設空白。從上方加入 ETF、條件、判斷、配置與組合卡；拖標題移動，連右側圓點到下一張的左側圓點。也能用步驟清單與下方管理連線。'],
  ['.board-run-panel','7. 檢查組合與預算','每檔 ETF 的條件分別接配置卡，再合併到組合卡。預算合計不可超過 100%；選日期後登入回測，和同期定額比較。範例只是可修改的研究起點。'],
@@ -3268,19 +3400,20 @@ function renderFactorTrend(){
   const months=FACTOR_RANGES.find(r=>r[0]===range)[2];let rows=all;
   if(range==='ref'){rows=all.slice(-marketN())}else if(months<0){rows=all.slice(months)}else if(months){const d=new Date(all.at(-1)[0]+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-months);const from=d.toISOString().slice(0,10);rows=all.filter(x=>x[0]>=from)}
   if(key==='bank')rows=bankVisibleDays().map(row=>[row.date,row.value]);
-  const mean=rows.reduce((total,row)=>total+row[1],0)/rows.length;
-  const bands=key==='bank'?[]:key==='margin'?[{value:0,label:'零軸'}]:[{value:mean,label:'區間均值'}];
+  const bands=key==='bank'?[]:key==='margin'?[{value:0,label:'零軸'}]:data=>{const known=data.filter(Number.isFinite);return[{value:known.reduce((n,v)=>n+v,0)/known.length,label:'區間均值'}]};
   const gauge=$('factorRail').querySelector('[data-trend="'+key+'"] .lookback-gauge');
   if(gauge)trendPanel.append(gauge.cloneNode(true));
   if(key==='bank'){
     let net=0;
     rows=rows.map(([date,value])=>[date,net+=value]);
   }
-  const first=rows[0][1],last=rows.at(-1)[1];
-  trendPanel.append(chipChart({title:def.title,unit:def.unit,domain:key==='bank'?'cumulative':key==='margin'?'margin':null,syncGroup:key==='bank'?'bank':null,width:Math.max(280,Math.round(trendPanel.clientWidth||600)),height:innerWidth<600?315:420,dates:rows.map(x=>x[0]),kind:def.bars?'stack':'area',
+  // The chart holds every saved day and opens on the chosen period; the cumulative bank line starts at that period.
+  const view={from:rows[0][0],to:rows.at(-1)[0]};if(key!=='bank')rows=all;
+  const change=data=>{const known=data.filter(Number.isFinite),first=known[0],last=known.at(-1);return first?`區間 ${last>=first?'+':''}${fmt((last/first-1)*100,1)}%`:''};
+  trendPanel.append(chipChart({view,title:def.title,unit:def.unit,domain:key==='bank'?'cumulative':key==='margin'?'margin':null,syncGroup:key==='bank'?'bank':null,width:Math.max(280,Math.round(trendPanel.clientWidth||600)),height:innerWidth<600?315:420,dates:rows.map(x=>x[0]),kind:def.bars?'stack':'area',
     series:def.bars?[{name:'每日增減',color:RISE,colorBySign:true,data:rows.map(x=>x[1])}]:[{name:def.title,color:def.color,data:rows.map(x=>x[1])}],bands,format:def.fmt,
     right:def.right?(()=>{const r=def.right();return{name:r.name,color:r.color,data:rows.map(x=>r.byDate.get(x[0])??null)}})():undefined,
-    note:def.bars?'零軸為基準':key==='bank'?'從所選區間首日累計':`區間 ${last>=first?'+':''}${fmt((last/first-1)*100,1)}%`}));
+    note:def.bars?'零軸為基準':key==='bank'?'從所選區間首日累計':change}));
 
 }
 let factorWidth=0;window.addEventListener('resize',()=>{const w=trendPanel.clientWidth;if(factorTrendKey&&Math.abs(w-factorWidth)>40){factorWidth=w;clearTimeout(window.__factorResize);window.__factorResize=setTimeout(renderFactorTrend,150)}});
@@ -3502,7 +3635,7 @@ const RangeCompare=(()=>{
 // the box's list); once both are filled, the two series are compared on the days both have data.
 // Hover shows a vertical line on both charts. Double-click (double-tap) locks it as the start; moving right previews
 // the end and a click (or tap) fixes it. The start is always the left end; Esc cancels.
-// Zooming (wheel, + / −) or panning (drag) either chart moves both, so A and B always show the same dates.
+// Zooming (wheel, + / −) boxing (drag) or panning (Shift + drag, finger) either chart moves both, so A and B always show the same dates.
 const CompareSeries={
   index:{title:'加權指數',unit:'點',line:'#0e7490',digits:2,mode:'pct',up:'漲',down:'跌',rows:()=>market.filter(x=>!x.intraday).map(x=>({date:x.date,value:x.index}))},
   volume:{title:'大盤成交股數',unit:'億股',line:'#4f8fa0',digits:1,mode:'pct',up:'增',down:'減',rows:()=>market.filter(x=>!x.intraday).map(x=>({date:x.date,value:x.volume/1e8}))},
@@ -3521,7 +3654,7 @@ const CompareSeries={
   const slots={a:null,b:null},SLOTS=[{key:'a',tag:'A'},{key:'b',tag:'B'}];
   const spec=k=>({...CompareSeries[slots[k]],key:k,tag:k.toUpperCase()});
   const sec=document.createElement('section');sec.className='range-compare';sec.id='rangeCompare';
-  sec.innerHTML='<div class="range-compare-head"><div><p class="kicker teal">RANGE COMPARE</p><h3>任選兩張卡片，同一段區間</h3><p class="small">按住上方任一張市場卡片往下拖進 A、B 兩個框（手機長按約半秒再拖，或在框內從清單選擇），就會比對同一段區間的漲跌幅度。圖上滑鼠移動會出現直線；在起點連點兩下定住，再往右移到終點點一下確認，Esc 取消。用滾輪或「＋／－」縮放、按住拖曳左右移動，A、B 兩張圖會一起移動。</p></div></div>'+
+  sec.innerHTML='<div class="range-compare-head"><div><p class="kicker teal">RANGE COMPARE</p><h3>任選兩張卡片，同一段區間</h3><p class="small">按住上方任一張市場卡片往下拖進 A、B 兩個框（手機長按約半秒再拖，或在框內從清單選擇），就會比對同一段區間的漲跌幅度。圖上滑鼠移動會出現直線；在起點連點兩下定住，再往右移到終點點一下確認，Esc 取消。用滾輪或「＋／－」縮放、按住拖曳框選一段放大（Shift＋拖曳或手機滑動可左右移動），A、B 兩張圖會一起移動。</p></div></div>'+
     '<div class="rc-slots" role="group" aria-label="比較框">'+SLOTS.map(s=>`<div class="rc-slot" data-slot="${s.key}"><span class="rc-slot-tag">${s.tag}</span><div class="rc-slot-body"></div><button type="button" class="pill mini rc-slot-clear" data-slot-clear="${s.key}" hidden>移除</button></div>`).join('')+'</div>'+
     '<div class="rc-body"><div class="range-compare-tools"><div class="segment" role="group" aria-label="兩張圖一起顯示的期間" data-rc-ranges>'+RANGES.map(([id,label])=>`<button type="button" data-rc-range="${id}">${label}</button>`).join('')+'</div>'+
     '<div class="segment" role="group" aria-label="快速選取"><button type="button" data-rc-preset="peakToLatest">A 高點至最新</button><button type="button" data-rc-preset="peakToLow">A 高點至低點</button></div></div>'+
@@ -3655,17 +3788,18 @@ const CompareSeries={
     // The buttons zoom around the selection's end (kept on screen); the wheel zooms around the pointer.
     const at=anchor??(sel&&sel.b>=v.from&&sel.b<=v.to?sel.b:Math.round((v.from+v.to)/2)),ratio=span?(at-v.from)/span:.5;setBoth(clampVp(at-ratio*next,at-ratio*next+next));schedule()}
   charts.addEventListener('wheel',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2)return;e.preventDefault();zoom(hit.dataset.rcPlot,e.deltaY<0?.8:1.25,at(e,hit))},{passive:false});
-  // Dragging pans that chart; a press that does not move stays a click (end point) or part of a double-click (start).
-  charts.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.button>0)return;const key=hit.dataset.rcPlot;pan={key,x:e.clientX,v:{...vp[key]},moved:false,id:e.pointerId,hit}});
+  // A mouse drag boxes a span to zoom into; Shift + drag or a finger pans; a press that does not move stays a click (end point) or part of a double-click (start).
+  charts.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.button>0)return;const key=hit.dataset.rcPlot;pan={key,x:e.clientX,v:{...vp[key]},moved:false,id:e.pointerId,hit,box:e.pointerType!=='touch'&&!e.shiftKey,i:at(e,hit)}});
   charts.addEventListener('pointermove',e=>{const hit=e.target.closest('[data-rc-plot]');
-    if(pan&&e.pointerId===pan.id){const dx=e.clientX-pan.x;if(!pan.moved&&Math.abs(dx)>5){pan.moved=true;try{pan.hit.setPointerCapture(e.pointerId)}catch{}pan.hit.classList.add('panning')}
+    if(pan&&e.pointerId===pan.id){const dx=e.clientX-pan.x;if(!pan.moved&&Math.abs(dx)>5){pan.moved=true;try{pan.hit.setPointerCapture(e.pointerId)}catch{}if(!pan.box)pan.hit.classList.add('panning')}
+      if(pan.moved&&pan.box){const r=pan.hit.getBoundingClientRect(),x=Math.max(0,Math.min(r.width,e.clientX-r.left)),i=at(e,pan.hit);pan.mark||=ChartZoom.band(pan.hit);pan.mark.set(pan.x-r.left,x,0,r.height,view[Math.min(i,pan.i)].date+' 至 '+view[Math.max(i,pan.i)].date);cross(i);return}
       if(pan.moved){const r=pan.hit.getBoundingClientRect(),span=pan.v.to-pan.v.from,shift=Math.round(-dx/Math.max(1,r.width)*span);setBoth(clampVp(pan.v.from+shift,pan.v.to+shift));schedule();return}}
     if(!hit||view.length<2)return;const i=at(e,hit);cross(i);preview(i)});
   charts.addEventListener('pointerleave',()=>{if(picking==null&&!pan)cross(null)});
   charts.addEventListener('dblclick',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit)return;e.preventDefault();lockStart(at(e,hit));cross(at(e,hit))});
   // A double-tap is detected by hand: two taps within 350 ms and 30 px. While a start is locked, a tap or click
   // to its right fixes the end; one to its left does nothing, since the start stays on the left.
-  const release=e=>{const p=pan;pan=null;if(p){p.hit.classList.remove('panning');if(p.moved)return}
+  const release=e=>{const p=pan;pan=null;if(p){p.mark?.remove();if(p.moved&&p.box&&e.type==='pointerup'&&Math.abs(e.clientX-p.x)>=8){const i=at(e,p.hit);let a=Math.min(i,p.i),b=Math.max(i,p.i);const least=Math.min(MIN_SPAN,view.length-1);if(b-a<least){a=Math.round((a+b-least)/2);b=a+least}setBoth(clampVp(a,b));schedule()}p.hit.classList.remove('panning');if(p.moved)return}
     const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.type==='pointercancel')return;const i=at(e,hit);
     if(e.pointerType!=='mouse'){const now=e.timeStamp;if(now-lastTap.t<350&&Math.abs(e.clientX-lastTap.x)<30){lastTap={t:0,x:0};lockStart(i);cross(i);return}lastTap={t:now,x:e.clientX}}
     cross(i);if(picking!=null&&i>picking)commit(i)};
@@ -4207,7 +4341,7 @@ const VisualMetrics=(()=>{
 /* A chart viewport is an inspection of the existing simulation, not a new entry date. */
 (()=>{
   let current=null,logical=null,bound=null,frame=0,busy=false,reindex=false,marks=false,shade=true,projected=null,projectedMode=null,projectedAnchor=-1;
-  const controls=document.createElement('details');controls.className='metric-detail subperiod-controls';controls.id='subperiodControls';controls.innerHTML='<summary>放大查看某段時間</summary><div class="subperiod-quick">'+[['all','全部'],['1','近 1 年'],['3','近 3 年'],['5','近 5 年']].map(([v,t])=>`<button type="button" class="pill mini" data-bt-view="${v}">${t}</button>`).join('')+'</div><div class="controls"><label>起始日期<input type="date" id="viewFrom"></label><label>結束日期<input type="date" id="viewTo"></label><button class="pill mini" id="viewApply" type="button">查看自訂區間</button></div><label class="bt-check"><input type="checkbox" id="viewReindex">以視窗起點歸零（時間加權報酬）</label><label class="bt-check"><input type="checkbox" id="viewMarks">標示區段高低點</label><label class="bt-check"><input type="checkbox" id="viewShade" checked>顯示策略與定額差額底色</label><p class="small" id="viewMessage">拖曳平移、滾輪縮放；圖表視窗不會重設原策略的持倉。</p>';
+  const controls=document.createElement('details');controls.className='metric-detail subperiod-controls';controls.id='subperiodControls';controls.innerHTML='<summary>放大查看某段時間</summary><div class="subperiod-quick">'+[['all','全部'],['1','近 1 年'],['3','近 3 年'],['5','近 5 年']].map(([v,t])=>`<button type="button" class="pill mini" data-bt-view="${v}">${t}</button>`).join('')+'</div><div class="controls"><label>起始日期<input type="date" id="viewFrom"></label><label>結束日期<input type="date" id="viewTo"></label><button class="pill mini" id="viewApply" type="button">查看自訂區間</button></div><label class="bt-check"><input type="checkbox" id="viewReindex">以視窗起點歸零（時間加權報酬）</label><label class="bt-check"><input type="checkbox" id="viewMarks">標示區段高低點</label><label class="bt-check"><input type="checkbox" id="viewShade" checked>顯示策略與定額差額底色</label><p class="small" id="viewMessage">按住拖曳可框選一段放大，滾輪縮放，Shift＋拖曳平移，雙擊看全部；圖表視窗不會重設原策略的持倉。</p>';
   $('btEquity').closest('.bt-equity-wrap').before(controls);controls.querySelector('.subperiod-quick').before(controls.querySelector('.controls'));const banner=document.createElement('div');banner.id='visibleMetrics';banner.className='visible-metrics';controls.append(banner);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('spread-overlay');svg.setAttribute('aria-hidden','true');$('btEquity').append(svg);
   function setWindow(from,to){if(!current||!btCharts)return;const r=VisualMetrics.range(current.series,from,to);if(!r||r.b-r.a<1){$('viewMessage').textContent='這段日期不在本次回測資料中，請調整日期或先延長回測期間。';return}$('viewMessage').textContent='顯示 '+current.series[r.a].time+' 至 '+current.series[r.b].time+'；僅沿用這次回測的既有部位。';btCharts.top.timeScale().setVisibleLogicalRange({from:r.a,to:r.b});schedule()}
@@ -4227,13 +4361,61 @@ const VisualMetrics=(()=>{
   window.addEventListener('chaowei-typography-changed',schedule);new ResizeObserver(schedule).observe($('btEquity'));if(btResult)btDrawCharts(btResult);
 })();
 
-/* All SVG chip/holder/market history charts share the same zoom, pan and date controls. */
+/* Every SVG history chart (chips, margin, holders, market factors, rolling returns) shares the same zoom, pan and date
+   controls. Optional input.finer is the same chart by day: views of about a year or less use it, wider views use the
+   monthly input. Optional input.view is the first span shown; zooming out still reaches every saved day. */
 (()=>{
-  const original=chipChart;chipChart=function(input){if(input.dates.length<3)return original(input);const outer=document.createElement('div');outer.className='zoomable-history';const tools=document.createElement('div');tools.className='history-zoom-tools';tools.innerHTML='<button class="pill mini" type="button" data-zoom="in">放大</button><button class="pill mini" type="button" data-zoom="out">縮小</button><button class="pill mini" type="button" data-zoom="all">全部</button><label>起<input type="date" class="history-from" aria-label="'+input.title+'起日"></label><label>迄<input type="date" class="history-to" aria-label="'+input.title+'迄日"></label><button class="pill mini" type="button" data-zoom="date">查看</button>';const host=document.createElement('div');host.className='history-zoom-host';const hint=document.createElement('p');hint.className='small';hint.textContent='滑動查值；滾輪縮放，按住 Shift 拖曳平移。手機可用日期與縮放控制。';tools.append(hint);const disclosure=document.createElement('details');disclosure.className='metric-detail history-zoom-controls';disclosure.innerHTML='<summary>縮放與日期</summary>';disclosure.append(tools);outer.append(disclosure,host);let a=0,b=input.dates.length-1,raf=0,drag=null;const from=tools.querySelector('.history-from'),to=tools.querySelector('.history-to');
-    function paint(){raf=0;const cut=s=>s?{...s,data:s.data.slice(a,b+1)}:s;host.replaceChildren(original({...input,dates:input.dates.slice(a,b+1),series:input.series.map(cut),line:cut(input.line),right:cut(input.right)}));from.value=input.dates[a];to.value=input.dates[b];outer.dataset.from=from.value;outer.dataset.to=to.value}
-    function draw(){if(!raf)raf=requestAnimationFrame(paint)}function bounds(x,y){const n=input.dates.length,span=Math.max(2,Math.min(n-1,Math.round(y-x))),start=Math.max(0,Math.min(n-1-span,Math.round(x)));a=start;b=start+span;draw()}
-    function zoom(focus,factor){const span=b-a,next=Math.max(2,Math.min(input.dates.length-1,span*factor)),left=a+span*focus-next*focus;bounds(left,left+next)}tools.addEventListener('click',e=>{const v=e.target.closest('[data-zoom]')?.dataset.zoom;if(v==='in')zoom(.5,.65);if(v==='out')zoom(.5,1.5);if(v==='all')bounds(0,input.dates.length-1);if(v==='date'){const rows=input.dates.map(time=>({time})),r=VisualMetrics.range(rows,from.value,to.value);if(r&&r.b>r.a)bounds(r.a,r.b);else{from.setCustomValidity('此區間沒有至少兩筆資料');from.reportValidity();setTimeout(()=>from.setCustomValidity(''),0)}}});
-    host.addEventListener('wheel',e=>{e.preventDefault();const r=host.getBoundingClientRect();zoom(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),e.deltaY>0?1.2:.8)},{passive:false});host.addEventListener('pointerdown',e=>{if(e.button!==0||!e.shiftKey)return;drag={x:e.clientX,y:e.clientY,a,b,id:e.pointerId};host.setPointerCapture(e.pointerId)});host.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(e.pointerType==='touch'&&Math.abs(dy)>Math.abs(dx)+10){drag=null;return}if(Math.abs(dx)<6)return;const shift=Math.round(-dx/Math.max(1,host.clientWidth)*(drag.b-drag.a));bounds(drag.a+shift,drag.b+shift)});for(const event of ['pointerup','pointercancel'])host.addEventListener(event,()=>{drag=null});host.tabIndex=0;host.setAttribute('aria-label',input.title+'，加減鍵縮放、左右鍵平移');host.addEventListener('keydown',e=>{if(['+','=','-','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();if(e.key==='+'||e.key==='=')zoom(.5,.65);else if(e.key==='-')zoom(.5,1.5);else{const step=Math.max(1,Math.round((b-a)/4))*(e.key==='ArrowRight'?1:-1);bounds(a+step,b+step)}}});paint();return outer};
+  const DETAIL=260,original=chipChart,groups=new Map();
+  chipChart=function(input){
+    const {finer,view,...base}=input;let levels=[base,finer].filter(Boolean).map(ChartZoom.trim);
+    if(levels.length>1&&(levels[0].dates.length<3||levels[1].dates.length<=DETAIL))levels=[levels[1]];
+    if(levels[0].dates.length<3)return original(levels[0]);
+    const outer=document.createElement('div');outer.className='zoomable-history';
+    const tools=document.createElement('div');tools.className='history-zoom-tools';
+    tools.innerHTML='<button class="pill mini" type="button" data-zoom="in">放大</button><button class="pill mini" type="button" data-zoom="out">縮小</button><button class="pill mini" type="button" data-zoom="all">全部</button><label>起<input type="date" class="history-from"></label><label>迄<input type="date" class="history-to"></label><button class="pill mini" type="button" data-zoom="date">查看</button>';
+    const from=tools.querySelector('.history-from'),to=tools.querySelector('.history-to');from.setAttribute('aria-label',input.title+'起日');to.setAttribute('aria-label',input.title+'迄日');
+    const hint=document.createElement('p');hint.className='small';hint.textContent=ChartZoom.HINT;tools.append(hint);
+    const disclosure=document.createElement('details');disclosure.className='metric-detail history-zoom-controls';disclosure.innerHTML='<summary>縮放與日期</summary>';disclosure.append(tools);
+    const host=document.createElement('div');host.className='history-zoom-host';outer.append(disclosure,host);
+    const last=levels.length-1;let lv=0,win={a:0,b:levels[0].dates.length-1},home=null,raf=0;
+    const dates=()=>levels[lv].dates,coarse=k=>levels.length>1&&k===0;
+    // The calendar span of a window: a monthly point covers its whole month.
+    const span=()=>{const d=dates();return{from:coarse(lv)?d[win.a].slice(0,7)+'-01':d[win.a],to:d[win.b]}};
+    function locate(k,s){
+      const d=levels[k].dates;let a=d.findIndex(x=>x>=s.from),b;if(a<0)a=d.length-1;
+      if(coarse(k)){b=d.findIndex(x=>x>=s.to);if(b<0)b=d.length-1}else{b=d.length-1;while(b>a&&d[b]>s.to)b--}
+      return ChartZoom.clamp(d.length,a,b);
+    }
+    // Choose daily or monthly points for this calendar span.
+    function place(s){const fine=locate(last,s);lv=fine.b-fine.a+1<=DETAIL?last:0;win=lv===last?fine:locate(0,s)}
+    function settle(next){win=next;if(levels.length>1)place(span())}
+    const same=(x,y)=>x.from===y.from&&x.to===y.to;
+    function paint(){
+      raf=0;const s=span(),node=original(ChartZoom.cut(levels[lv],win.a,win.b));
+      if(home&&!same(home,s)){const back=document.createElement('button');back.type='button';back.className='pill mini zoom-reset';back.textContent='還原';back.addEventListener('click',reset);node.querySelector('.chip-trend-head')?.append(back)}
+      host.replaceChildren(node);from.value=s.from;to.value=s.to;outer.dataset.from=s.from;outer.dataset.to=s.to;outer.dataset.points=String(win.b-win.a+1);
+    }
+    const draw=()=>{if(!raf)raf=requestAnimationFrame(paint)};
+    // A chart in the same group (institutions and margin, the two bank charts) moves to the same dates.
+    function tell(){const list=groups.get(input.syncGroup);if(!list)return;const s=span();for(const peer of list){if(!peer.outer.isConnected){list.delete(peer);continue}if(peer.outer!==outer)peer.go(s)}}
+    function move(next){const before=lv+'|'+win.a+'|'+win.b;settle(next);if(before===lv+'|'+win.a+'|'+win.b)return;draw();tell()}
+    function go(s){place(s);draw()}
+    function reset(){go(home);tell()}
+    const n=()=>dates().length,zoom=(focus,factor)=>move(ChartZoom.scale(n(),win,focus,factor)),size=()=>win.b-win.a+1;
+    const all=()=>{const d=levels[last].dates;return{from:d[0],to:d.at(-1)}};
+    tools.addEventListener('click',e=>{const v=e.target.closest('[data-zoom]')?.dataset.zoom;
+      if(v==='in')zoom(.5,.65);if(v==='out')zoom(.5,1.5);if(v==='all'){go(all());tell()}
+      if(v==='date'){const d=levels[last].dates;if(from.value&&to.value&&from.value<to.value&&d.filter(x=>x>=from.value&&x<=to.value).length>1){go({from:from.value,to:to.value});tell()}
+        else{from.setCustomValidity('此區間沒有至少兩筆資料');from.reportValidity();setTimeout(()=>from.setCustomValidity(''),0)}}});
+    ChartZoom.gestures(host,{plot:()=>ChartZoom.svgPlot(host.querySelector('.chip-trend>svg')),select:(f0,f1)=>move(ChartZoom.box(n(),win,f0,f1)),zoom,
+      pan:by=>move(ChartZoom.shift(n(),win,by*size())),reset,full:()=>(lv===0||levels.length===1)&&size()===n(),
+      label:(f0,f1)=>{const d=dates(),w=ChartZoom.box(d.length,win,f0,f1),t=x=>coarse(lv)?x.slice(0,7):x;return t(d[w.a])+' 至 '+t(d[w.b])}});
+    host.tabIndex=0;host.setAttribute('aria-label',input.title+'，加減鍵縮放、左右鍵平移');
+    host.addEventListener('keydown',e=>{if(!['+','=','-','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();
+      if(e.key==='+'||e.key==='=')zoom(.5,.65);else if(e.key==='-')zoom(.5,1.5);else move(ChartZoom.shift(n(),win,Math.max(1,Math.round(size()/4))*(e.key==='ArrowRight'?1:-1)))});
+    if(input.syncGroup){if(!groups.has(input.syncGroup))groups.set(input.syncGroup,new Set());const list=groups.get(input.syncGroup);for(const peer of list)if(!peer.outer.isConnected)list.delete(peer);list.add({outer,go})}
+    place(view||all());home=span();paint();return outer;
+  };
   // Replace charts already drawn before this module was installed.
   if(chipRows.length)renderChip();if(holderRowsByCode.has(selected))renderHolders(selected,holderRowsByCode.get(selected));renderBankTrend();
 })();
@@ -4262,7 +4444,7 @@ const VisualMetrics=(()=>{
   let rollingKey='',rollingGeneration=0;const rollingCache=new Map();
   function renderRolling(rows){const host=$('btRolling');host.replaceChildren();for(const year of [1,3]){const a=rows.filter(x=>x.years===year),stats=VisualMetrics.ratios(a),cal=VisualMetrics.ratios(a,'calAlpha'),card=document.createElement('div');card.className='rolling-visual';card.innerHTML=`<h4>持有 ${year} 年</h4>`;if(!stats.total){card.append(document.createTextNode('完整持有期資料不足'));host.append(card);continue}
       const p=document.createElement('p');p.textContent=`${stats.total} 個每月起點 · 年化勝出 ${fmt(stats.wins/stats.total*100,1)}%`;card.append(p);const bar=document.createElement('div');bar.className='rolling-share';for(const[k,n]of[['win',stats.wins],['tie',stats.ties],['loss',stats.losses]]){const i=document.createElement('i');i.className=k;i.style.width=n/stats.total*100+'%';bar.append(i)}const mid=document.createElement('span');mid.className='half-line';bar.append(mid);card.append(bar);const note=document.createElement('p');note.className='small';note.textContent=`勝出 ${stats.wins}／相同 ${stats.ties}／落後 ${stats.losses} · 平均年化差 ${pctText(stats.average)} · Calmar 勝出 ${cal.total?fmt(cal.wins/cal.total*100,1)+'%':'無可比較樣本'}`;card.append(note);
-      const svg=svgNode('svg',{viewBox:'0 0 660 128',role:'img',tabindex:'0','aria-label':`${year} 年滾動起點年化差，左右鍵查看各月`}),max=Math.max(.001,...a.map(x=>Math.abs(x.alpha))),bw=640/a.length;svg.append(svgNode('line',{x1:10,x2:650,y1:58,y2:58,stroke:'var(--muted)'}));a.forEach((x,i)=>{const h=Math.abs(x.alpha)/max*48,rect=svgNode('rect',{x:10+i*bw,y:x.alpha>=0?58-h:58,width:Math.max(.8,bw*.75),height:Math.max(1,h),fill:Math.abs(x.alpha)<1e-10?'#819397':x.alpha>0?RISE:FALL});rect.append(svgNode('title',{},`${x.date}：策略 ${pctText(x.strategy)}；定額 ${pctText(x.dca)}；差 ${pctText(x.alpha)}`));svg.append(rect)});svg.append(svgNode('text',{x:10,y:124},a[0].date.slice(0,7)),svgNode('text',{x:650,y:124,'text-anchor':'end'},a.at(-1).date.slice(0,7)));card.append(svg);const tip=document.createElement('p');tip.className='small rolling-tip';tip.setAttribute('aria-live','polite');let at=a.length-1;function show(n){at=Math.max(0,Math.min(a.length-1,n));const x=a[at];tip.textContent=`${x.date} 至 ${x.end} · 策略年化 ${pctText(x.strategy)}／定額 ${pctText(x.dca)} · 差 ${pctText(x.alpha)}`};svg.addEventListener('pointermove',e=>{const r=svg.getBoundingClientRect();show(Math.floor((e.clientX-r.left)/r.width*a.length))});svg.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(at+(e.key==='ArrowRight'?1:-1))}});show(at);card.append(tip);host.append(card)}const n=document.createElement('p');n.className='small';n.textContent='每月首個交易日起算，結束取週年日後首個可用交易日；資金池顯示 CAGR 差、月薪模式顯示 XIRR 差，不是未來勝率。平手獨立列示，無法計算的 Calmar 不列入分母。';host.append(n)}
+      const tip=document.createElement('p');tip.className='small rolling-tip';tip.setAttribute('aria-live','polite');const months=new Map(a.map(x=>[x.date,x]));function show(date){const x=months.get(date);if(x)tip.textContent=`${x.date} 至 ${x.end} · 策略年化 ${pctText(x.strategy)}／定額 ${pctText(x.dca)} · 差 ${pctText(x.alpha)}`}card.append(chipChart({title:`持有 ${year} 年的年化差`,unit:'百分點',width:Math.max(280,host.clientWidth||600),dates:a.map(x=>x.date),kind:'stack',periodLabel:'個每月起點',series:[{name:'策略 − 定額',color:RISE,colorBySign:true,data:a.map(x=>x.alpha*100)}],format:v=>(v>0?'+':'')+fmt(v,2)+' 百分點',onInspect:show}));show(a.at(-1).date);card.append(tip);host.append(card)}const n=document.createElement('p');n.className='small';n.textContent='每月首個交易日起算，結束取週年日後首個可用交易日；資金池顯示 CAGR 差、月薪模式顯示 XIRR 差，不是未來勝率。平手獨立列示，無法計算的 Calmar 不列入分母。';host.append(n)}
   btRenderRolling=async function(){const ctx=btContext(),cfg=btCfg(),code=selected,key=JSON.stringify([code,ctx.bars,cfg]);if(rollingCache.has(key)){renderRolling(rollingCache.get(key));return}if(key===rollingKey&&$('btRolling').dataset.busy==='true')return;rollingKey=key;const gen=++rollingGeneration;const node=$('btRolling');node.dataset.busy='true';node.textContent='分批計算每月起點，其他操作仍可使用…';const rows=[];let count=0;for(const years of [1,3])for(let i=0;i<ctx.n;i++){if(gen!==rollingGeneration||selected!==code||ctx.bars!==bars)return;if(!ctx.monthStart[i])continue;const target=new Date(ctx.bars[i].date+'T00:00:00Z');target.setUTCFullYear(target.getUTCFullYear()+years);const date=target.toISOString().slice(0,10);let j=i;while(j<ctx.n&&ctx.bars[j].date<date)j++;if(j>=ctx.n)break;const r=E.run(ctx,cfg,i,j);if(Number.isFinite(btAnnual(r))&&Number.isFinite(btAnnual(r.dca,r.monthly)))rows.push({years,date:r.start,end:r.end,strategy:btAnnual(r),dca:btAnnual(r.dca,r.monthly),alpha:btAnnual(r)-btAnnual(r.dca,r.monthly),calAlpha:r.calmar!=null&&r.dca.mdd>0?r.calmar-r.dca.cagr/r.dca.mdd:null});if(++count%4===0)await new Promise(resolve=>setTimeout(resolve,0))}if(gen!==rollingGeneration)return;node.dataset.busy='false';rollingCache.set(key,rows);if(rollingCache.size>4)rollingCache.delete(rollingCache.keys().next().value);renderRolling(rows)};
   function waveDistribution(){const data=waveBridgeData;if(!data||data.code!==selected||!$('waveSummary'))return;let host=$('waveDistribution');if(!host){host=detail('看上漲與拉回分布','waveDistribution');$('waveSummary').after(host)}host.replaceChildren(host.firstElementChild);const grid=document.createElement('div');grid.className='visual-stat-grid';for(const sign of [-1,1]){const list=data.segments.filter(s=>sign*s.change>0),h=VisualMetrics.histogram(list.map(s=>Math.abs(s.change))),card=document.createElement('article');card.innerHTML='<h4>'+ (sign<0?'拉回幅度':'上漲幅度')+'</h4>';if(!h){card.append(document.createTextNode('已確認樣本不足'));grid.append(card);continue}const svg=svgNode('svg',{viewBox:'0 0 340 150',role:'img','aria-label':`${list.length} 段，平均 ${fmt(h.mean,2)}%`}),top=Math.max(...h.counts,1);h.counts.forEach((n,i)=>{const ht=n/top*100,r=svgNode('rect',{x:12+i*31,y:118-ht,width:25,height:Math.max(1,ht),fill:sign>0?RISE:FALL});r.append(svgNode('title',{},`${fmt(i*h.width,1)}% 至 ${fmt((i+1)*h.width,1)}%：${n} 段`));svg.append(r)});const pending=Number.isFinite(data.latestChange)&&sign*data.latestChange>0?Math.abs(data.latestChange):null;if(pending!=null){const px=12+Math.min(1,pending/h.max)*310;svg.append(svgNode('line',{x1:px,x2:px,y1:8,y2:120,stroke:'#b47721','stroke-width':2}));const tip=svgNode('title',{},`目前未確認段 ${fmt(pending,2)}%，${data.pivotDate} 至 ${data.lastDate}`);svg.append(tip)}const x=12+h.mean/h.max*310;svg.append(svgNode('line',{x1:x,x2:x,y1:8,y2:120,stroke:'var(--ink)','stroke-dasharray':'4 3'}),svgNode('text',{x:12,y:143},'0%'),svgNode('text',{x:322,y:143,'text-anchor':'end'},fmt(h.max,1)+'%'));card.append(svg);const p=document.createElement('p');p.className='small';p.textContent=`${h.n} 段 · 平均 ${fmt(h.mean,2)}%（虛線）`+(pending!=null?` · 目前未確認 ${fmt(pending,2)}%（金線${pending>h.max?'，超出圖示上限':''}）`:'');card.append(p);grid.append(card)}host.append(grid);const n=document.createElement('p');n.className='small';n.textContent='採目前日／週／月設定下所有已確認且未略過的波段，含訓練及測試；未確認段不混入歷史樣本。';host.append(n)}
   const oldWave=waveRender;waveRender=function(...a){oldWave(...a);waveDistribution()};window.chaoweiWave.render=waveRender;
@@ -4326,7 +4508,7 @@ const TrainingMath=(()=>{
   function align(){raf=0;const all=panes();if(!all.length||!$('btEquity').clientWidth)return;const width=Math.max(Math.round(72*uiFontScale()),...all.map(([c])=>c.priceScale('right').width()));all.forEach(([c])=>c.priceScale('right').applyOptions({minimumWidth:width}));const range=btCharts.top.timeScale().getVisibleLogicalRange();if(range){syncing=true;try{all.forEach(([c])=>c.timeScale().setVisibleLogicalRange(range))}finally{syncing=false}}}
   function scheduleAlign(){if(!raf)raf=requestAnimationFrame(align)}
   function bind(chart,series){chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(syncing||!r)return;syncing=true;try{panes().forEach(([c])=>{if(c!==chart)c.timeScale().setVisibleLogicalRange(r)})}finally{syncing=false}});chart.subscribeCrosshairMove(p=>{if(moving||!result)return;moving=true;try{const i=index.get(p.time);if(i==null){panes().forEach(([c])=>{if(c!==chart)c.clearCrosshairPosition()});return}for(const[c,s]of panes()){if(c===chart)continue;const data=s.dataByIndex(i),value=data?.value;if(Number.isFinite(value))c.setCrosshairPosition(value,p.time,s);else c.clearCrosshairPosition()}const d=daily[i],r=result.series[i],benchmark=result.dca.series[i];readout.textContent=`${p.time} · 策略 ${money(r.value)} · 定額 ${money(benchmark.value)} · 回落 ${fmt(r.dd*100,1)}% · 水位 ${Number.isFinite(d.score)?fmt(d.score,2)+' / 5':'資料不足'}${d.buy?' · 買進':''}${d.sell?' · 賣出':''}`;for(const [chart]of panes()){const host=chart===btCharts.top?$('btEquity'):chart===btCharts.under?$('btUnder'):$('dailyScoreChart');host.dataset.cursorX=String(chart.timeScale().timeToCoordinate(p.time));host.dataset.cursorDate=p.time}readout.dataset.date=p.time;section.dataset.cursorDate=p.time;$('btEquity').dataset.cursorDate=p.time;$('btUnder').dataset.cursorDate=p.time;}finally{moving=false}})}
-  function paint(r){result=r;const c=btCharts;if(!c)return;if(!scoreChart){scoreChart=LightweightCharts.createChart($('dailyScoreChart'),{...chartOptions(),height:200});scoreSeries=scoreChart.addLineSeries({color:'#179e9d',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:5}}),priceFormat:{type:'price',precision:1,minMove:.1}});scoreChart.priceScale('right').applyOptions({scaleMargins:{top:.05,bottom:.05}});for(const v of [0,2.5,5])scoreSeries.createPriceLine({price:v,color:'#8ca5a555',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''});bind(scoreChart,scoreSeries)}if(bound!==c.top){bound=c.top;bind(c.top,c.s);bind(c.under,c.sd)}
+  function paint(r){result=r;const c=btCharts;if(!c)return;if(!scoreChart){scoreChart=LightweightCharts.createChart($('dailyScoreChart'),{...chartOptions(),height:200});scoreSeries=scoreChart.addLineSeries({color:'#179e9d',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:5}}),priceFormat:{type:'price',precision:1,minMove:.1}});scoreChart.priceScale('right').applyOptions({scaleMargins:{top:.05,bottom:.05}});for(const v of [0,2.5,5])scoreSeries.createPriceLine({price:v,color:'#8ca5a555',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''});bind(scoreChart,scoreSeries);ChartZoom.native($('dailyScoreChart'),scoreChart,{count:()=>result?.series.length||0})}if(bound!==c.top){bound=c.top;bind(c.top,c.s);bind(c.under,c.sd)}
     const ctx=btCtx,w=E.water(ctx,r.cfg.ref),source=new Map(ctx.bars.map((b,i)=>[b.date,i])),trades=new Map();for(const t of r.trades){const old=trades.get(t.date)||{};old[t.type]=true;trades.set(t.date,old)}dates=r.series.map(x=>x.time);index=new Map(dates.map((d,i)=>[d,i]));daily=dates.map(time=>{const j=source.get(time),score=j==null?NaN:w.core[j],t=trades.get(time)||{};return{time,score:Number.isFinite(score)?score:null,buy:!!t.buy,sell:!!t.sell}});scoreSeries.setData(daily.map(x=>Number.isFinite(x.score)?{time:x.time,value:x.score}:{time:x.time}));TideMotion.canvas($('dailyScoreChart'),JSON.stringify([selected,r.start,r.end,r.cfg.ref]));scoreSeries.setMarkers(daily.flatMap(x=>!Number.isFinite(x.score)?[]:[...(x.buy?[{time:x.time,position:'belowBar',shape:'circle',color:'#cf3f47',text:'買'}]:[]),...(x.sell?[{time:x.time,position:'aboveBar',shape:'circle',color:'#238862',text:'賣'}]:[])]));
     $('dailyScoreYears').replaceChildren();for(const y of TrainingMath.annual(daily)){const b=document.createElement('button');b.type='button';b.className='pill';b.textContent=`${y.year} · ${y.valid?'均分 '+fmt(y.mean,1):'資料不足'} · 買進日 ${y.buys} / 賣出日 ${y.sells}`;b.addEventListener('click',()=>{const a=index.get(y.from),z=index.get(y.to);c.top.timeScale().setVisibleLogicalRange({from:a,to:z})});$('dailyScoreYears').append(b)}section.dataset.rows=daily.length;section.dataset.valid=daily.filter(x=>Number.isFinite(x.score)).length;readout.textContent='移到任一折線圖，同步對照當天資產、回落與水位。';show();scheduleAlign();
   }
@@ -4548,9 +4730,10 @@ function createChaoweiBoardStage(host,options={}){
  function select(index){observer?.disconnect();chart?.remove();plot.querySelectorAll('.chart-live-readout,.chart-floating-readout').forEach(n=>n.remove());current=runs[index];const r=current,p=r.plan,ctx=r.ctx,rows=ctx.bars.filter(b=>b.date>=r.start&&b.date<=r.end),dates=rows.map(b=>b.date);tabs.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-selected',String(i===index)));
   root.querySelector('.board-fill-help').textContent=r.fill==='nextOpen'?'訊號收盤確認，下一交易日開盤成交，計入 '+r.slipBps+' bps 滑價；期末沒有下一根時不成交。':r.fill==='nextClose'?'訊號收盤確認，下一交易日收盤成交；期末沒有下一根時不成交。':'當日收盤為理想成交對照，並非盤後還能以該價下單。';root.dataset.code=r.code;root.dataset.annual=r.cagr;root.dataset.dca=r.dca.cagr;root.dataset.fill=r.fill;root.dataset.trades=r.trades.length;root.dataset.firstTrade=r.trades[0]?.date||'';root.dataset.firstPrice=r.trades[0]?.price??'';
   const recipe=StrategyBoard.recipeFor(p,E);root.querySelector('.board-leg-assumptions').textContent=recipe?recipe.name+(Number.isFinite(r.cfg.params.core)&&Number.isFinite(r.cfg.params.parts)?' · 核心 '+r.cfg.params.core+'%／加碼池 '+r.cfg.params.parts+' 批':' · 費用與成交依本次設定')+(p.preset==='marginFear'?' · 融資可用 '+Array.from(ctx.marginDrop5.slice(ctx.bars.findIndex(b=>b.date===r.start),ctx.bars.findIndex(b=>b.date===r.end)+1)).filter(Number.isFinite).length+'／'+r.series.length+' 日；缺資料不加碼。':''):'依指定規則比較同一支線本金；成交時點請看本次計算說明。';const gap=r.cagr-r.dca.cagr;root.querySelector('.board-leg-kpis').innerHTML=[['本支線本金',money(r.cfg.capital),null],['策略年化',pctText(r.cagr),r.cagr],['定投年化',pctText(r.dca.cagr),r.dca.cagr],['年化差',(gap>0?'+':'')+fmt(gap*100,2)+' 個百分點',gap]].map(([label,v,sign])=>'<div><small>'+label+'</small><strong class="'+(sign>0?'up':sign<0?'down':'')+'">'+v+'</strong></div>').join('');
-  chart=LightweightCharts.createChart(plot,{...chartOptions(),height:360,width:plot.clientWidth,handleScroll:{mouseWheel:false,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{axisPressedMouseMove:{time:true,price:false},mouseWheel:true,pinch:true},timeScale:{...chartOptions().timeScale,rightOffset:1,fixLeftEdge:true,fixRightEdge:true}});
+  chart=LightweightCharts.createChart(plot,{...chartOptions(),height:360,width:plot.clientWidth,handleScroll:{mouseWheel:false,pressedMouseMove:false,horzTouchDrag:true,vertTouchDrag:false},handleScale:{axisPressedMouseMove:{time:true,price:false},mouseWheel:true,pinch:true},timeScale:{...chartOptions().timeScale,rightOffset:1,fixLeftEdge:true,fixRightEdge:true}});
   const candle=chart.addCandlestickSeries({upColor:RISE,downColor:FALL,borderUpColor:RISE,borderDownColor:FALL,wickUpColor:RISE,wickDownColor:FALL,priceLineVisible:false});candle.setData(rows.map(b=>({time:b.date,open:b.open,high:b.high,low:b.low,close:b.close})));
   ChartReadouts.candles(plot,chart,()=>rows);
+  ChartZoom.native(plot,chart,{count:()=>rows.length});
   TideMotion.canvas(plot,r.code+'|'+r.start+'|'+r.end+'|'+index);
   const periods=[...new Set([...(options.fullControls?[5,10,20,60,120,240,960]:[60,960]),...(p.rulePeriods||[])])];
   const lines=new Map();for(const period of periods){const values=E.lineFlow(ctx,{ma:period,offset:0,flow:13}).line,line=chart.addLineSeries({color:period===60?'#c99536':'#9c88d7',lineWidth:2,priceLineVisible:false,lastValueVisible:false});line.setData(ctx.bars.flatMap((b,i)=>b.date>=r.start&&b.date<=r.end&&Number.isFinite(values[i])?[{time:b.date,value:values[i]}]:[]));lines.set(period,line)}
@@ -4621,7 +4804,7 @@ function createChaoweiBoardStage(host,options={}){
  async function prepare(){const info=B.inspect(board);if(info.errors.length)throw Error(info.errors[0]);const codes=[...new Set(info.board.nodes.filter(n=>n.type==='asset'&&info.used.has(n.id)).map(n=>n.params.code))];if(codes.length>8)throw Error('同一次研究最多 8 檔 ETF。');for(const code of codes){if(!catalog.some(e=>e.code===code))throw Error(code+' 不在目前台灣 ETF 名錄。');if(/[KMSC]$/.test(code))throw Error('白板組合目前只合併新台幣報價 ETF；外幣掛牌需另計匯率。')}await Promise.all(codes.map(load));return B.compile(board,bundles,E)}
  async function preview(){const mine=++previewGen;if(!board.nodes.length){note('空白白板 · 從一張 ETF 卡開始');return}try{const info=B.inspect(board);if(info.errors.length){note(info.errors[0]);return}const c=await prepare();if(mine!==previewGen)return;compiled=c;render();const valid=c.plans.every(p=>p.flags.at(-1)!=null);note((valid?'條件已核對':'有條件歷史不足')+' · 確認收盤 '+[...new Set(c.plans.map(p=>p.bundle.ctx.bars.at(-1).date))].join('／')+(c.warnings.length?' · '+c.warnings.length+' 張未接入':''));}catch(e){if(mine===previewGen)note(e.message)}}
  $('boardRun').onclick=async()=>{if(!isMember){$('accountTop').click();return}const mine=++runGen,rev=revision;$('boardRun').disabled=true;$('boardRunStatus').textContent='核對條件與共同資料…';try{const c=await prepare();if(mine!==runGen||rev!==revision)return;const from=$('boardFrom').value,to=$('boardTo').value,capital=Number($('boardCapital').value);if(!from||!to||from>=to)throw Error('請輸入先後正確的日期。');if(!(capital>=10000&&capital<=100000000))throw Error('研究預算須在一萬至一億元之間。');const firsts=c.plans.map(p=>{const i=p.flags.findIndex(v=>v!=null);return i<0?null:p.bundle.ctx.bars[Math.min(p.bundle.ctx.n-1,i)].date});if(firsts.some(x=>x==null))throw Error('有條件尚無足夠歷史；可縮短均線／觀察窗或換 ETF。');const actualFrom=[from,...firsts].sort().at(-1),actualTo=[to,...c.plans.map(p=>p.bundle.ctx.bars.at(-1).date)].sort()[0];if(actualFrom>=actualTo)throw Error('條件成熟日期晚於結束日，請調整區間。');B.install(E);const calendars=c.plans.map(p=>new Set(p.bundle.ctx.bars.map(b=>b.date))),common=c.plans[0].bundle.ctx.bars.map(b=>b.date).filter(d=>d>=actualFrom&&d<=actualTo&&calendars.every(set=>set.has(d)));if(common.length<20)throw Error('共同交易日不足 20 日。');const sharedFrom=common[0],sharedTo=common.at(-1),base=btCfg(),runs=[];for(const p of c.plans){const ctx=p.bundle.ctx,a=ctx.bars.findIndex(b=>b.date>=sharedFrom),z=ctx.bars.findLastIndex(b=>b.date<=sharedTo);if(z-a<19)throw Error(p.code+' 在所選區間不足 20 個交易日。');ctx.tradeTax=Float64Array.from(ctx.bars,b=>/B$/.test(p.code)&&b.date>='2017-01-01'&&b.date<='2026-12-31'?0:base.tax/100);const cfg=B.runConfig(p,base,capital,E);if(cfg.capital>0){const out=E.run(ctx,cfg,a,z);runs.push({...out,code:p.code,plan:p,ctx,executions:B.executions(out,p,ctx)})}await new Promise(r=>setTimeout(r,0));if(mine!==runGen||rev!==revision)return}result=B.aggregate(runs,capital,capital*(1-c.total/100),base.parking);renderResult(result,c,base,from,actualFrom,runs);compiled=c;render();}catch(e){if(mine===runGen)$('boardRunStatus').textContent=e.message}finally{$('boardRun').disabled=false}};
- function renderResult(r,c,base,requested,actual,runs){clearStage();$('boardRunResult').innerHTML=`<div class="board-result-kpis">${[['研究年化',pctText(r.cagr),r.cagr],['同期定額',pctText(r.benchmarkCagr),r.benchmarkCagr],['最大回落',(r.mdd?'−':'')+fmt(r.mdd*100,1)+'%',-r.mdd],['平均持股／交易',fmt(r.utilization*100,0)+'% · '+r.trades.length+' 筆',0]].map(([a,b,v])=>`<div><small>${a}</small><strong class="${v>0?'up':v<0?'down':''}">${b}</strong></div>`).join('')}</div><p class="small">${r.from} 至 ${r.to} · ${r.series.length} 個共同交易日 · ${c.plans.map(p=>p.code+' '+p.weight+'%').join('、')} · 未配置現金 ${fmt(100-c.total,0)}%</p><div class="board-result-chart" id="boardResultChart" aria-label="白板研究與同期定額資產曲線"></div><div class="bt-equity-legend"><span class="s">白板研究</span><span class="d">同期定額</span></div><details class="metric-detail"><summary>交易與條件覆蓋</summary><p class="small">共 ${r.trades.length} 筆調整，費稅 ${money(r.fees)}。條件當日已知，次日收盤成交；與回測區預設的 T+1 開盤成交不同，請看本區基準。</p><div>${c.plans.map(p=>`<p class="small">${p.code}：${p.preset?(B.recipeFor(p,E)?.name+(p.ruleIds.length?'；上游條件限制衛星加碼':'；依自身策略規則')):'成立持股 '+p.on+'%／不成立 '+p.off+'%'}；前段資料不足時不進場。</p>`).join('')}</div><button class="pill mini" type="button" id="boardTradesExport">匯出交易 CSV</button></details>`;chart?.remove();chart=LightweightCharts.createChart($('boardResultChart'),{...chartOptions(),height:290});sLine=chart.addLineSeries({color:'#148c9a',lineWidth:3,priceLineVisible:false,priceFormat:{type:'custom',formatter:v=>fmt(v/10000,1)+'萬'}});dLine=chart.addLineSeries({color:'#c18c25',lineWidth:2,priceLineVisible:false,priceFormat:{type:'custom',formatter:v=>fmt(v/10000,1)+'萬'}});sLine.setData(r.series.map(x=>({time:x.time,value:x.value})));dLine.setData(r.series.map(x=>({time:x.time,value:x.dca})));chart.timeScale().fitContent();ChartReadouts.native($('boardResultChart'),chart,date=>{const p=r.series.find(x=>x.time===date);if(!p)return[];const gap=MarketReadout.state(p.value-p.dca,'comparison','元',0);return[{label:'策略資產',value:fmt(p.value,0)+' 元'},{label:'定投資產',value:fmt(p.dca,0)+' 元'},{value:gap.label,color:gap.color}]});TideMotion.canvas($('boardResultChart'));$('boardTradesExport').onclick=()=>{const rows=['日期,ETF,方向,價格,股數,金額,理由',...r.trades.map(t=>[t.date,t.code,t.type,t.price,t.shares,t.amount,t.reason].map(x=>'"'+String(x).replaceAll('"','""')+'"').join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='chaowei-board-trades.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('boardRunStatus').textContent=(actual>requested?'依條件可用日期縮至 '+actual+' 起。':'')+'完成；結果是歷史研究，不保證勝過定額。';$('boardAssumptions').textContent=`股票型稅率採所選假設；原型債券 ETF 在 2017–2026 日資料採免稅。手續費 ${base.fee}% × ${base.discount}% 折扣、交易稅 ${base.tax}%、停泊年息 ${base.parking}%、${base.drip?'股利再投入':'股利留現金'}、${base.wholeShares?'整股':'允許小數股'}。`;renderStage(runs);const out=$('boardRunResult');Object.assign(out.dataset,{xirr:r.xirr,benchmark:r.benchmarkXirr,mdd:r.mdd,exposure:r.utilization,from:r.from,to:r.to,trades:r.trades.length});}
+ function renderResult(r,c,base,requested,actual,runs){clearStage();$('boardRunResult').innerHTML=`<div class="board-result-kpis">${[['研究年化',pctText(r.cagr),r.cagr],['同期定額',pctText(r.benchmarkCagr),r.benchmarkCagr],['最大回落',(r.mdd?'−':'')+fmt(r.mdd*100,1)+'%',-r.mdd],['平均持股／交易',fmt(r.utilization*100,0)+'% · '+r.trades.length+' 筆',0]].map(([a,b,v])=>`<div><small>${a}</small><strong class="${v>0?'up':v<0?'down':''}">${b}</strong></div>`).join('')}</div><p class="small">${r.from} 至 ${r.to} · ${r.series.length} 個共同交易日 · ${c.plans.map(p=>p.code+' '+p.weight+'%').join('、')} · 未配置現金 ${fmt(100-c.total,0)}%</p><div class="board-result-chart" id="boardResultChart" aria-label="白板研究與同期定額資產曲線"></div><div class="bt-equity-legend"><span class="s">白板研究</span><span class="d">同期定額</span></div><details class="metric-detail"><summary>交易與條件覆蓋</summary><p class="small">共 ${r.trades.length} 筆調整，費稅 ${money(r.fees)}。條件當日已知，次日收盤成交；與回測區預設的 T+1 開盤成交不同，請看本區基準。</p><div>${c.plans.map(p=>`<p class="small">${p.code}：${p.preset?(B.recipeFor(p,E)?.name+(p.ruleIds.length?'；上游條件限制衛星加碼':'；依自身策略規則')):'成立持股 '+p.on+'%／不成立 '+p.off+'%'}；前段資料不足時不進場。</p>`).join('')}</div><button class="pill mini" type="button" id="boardTradesExport">匯出交易 CSV</button></details>`;chart?.remove();chart=LightweightCharts.createChart($('boardResultChart'),{...chartOptions(),height:290});sLine=chart.addLineSeries({color:'#148c9a',lineWidth:3,priceLineVisible:false,priceFormat:{type:'custom',formatter:v=>fmt(v/10000,1)+'萬'}});dLine=chart.addLineSeries({color:'#c18c25',lineWidth:2,priceLineVisible:false,priceFormat:{type:'custom',formatter:v=>fmt(v/10000,1)+'萬'}});sLine.setData(r.series.map(x=>({time:x.time,value:x.value})));dLine.setData(r.series.map(x=>({time:x.time,value:x.dca})));chart.timeScale().fitContent();ChartZoom.native($('boardResultChart'),chart,{count:()=>r.series.length});ChartReadouts.native($('boardResultChart'),chart,date=>{const p=r.series.find(x=>x.time===date);if(!p)return[];const gap=MarketReadout.state(p.value-p.dca,'comparison','元',0);return[{label:'策略資產',value:fmt(p.value,0)+' 元'},{label:'定投資產',value:fmt(p.dca,0)+' 元'},{value:gap.label,color:gap.color}]});TideMotion.canvas($('boardResultChart'));$('boardTradesExport').onclick=()=>{const rows=['日期,ETF,方向,價格,股數,金額,理由',...r.trades.map(t=>[t.date,t.code,t.type,t.price,t.shares,t.amount,t.reason].map(x=>'"'+String(x).replaceAll('"','""')+'"').join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='chaowei-board-trades.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};$('boardRunStatus').textContent=(actual>requested?'依條件可用日期縮至 '+actual+' 起。':'')+'完成；結果是歷史研究，不保證勝過定額。';$('boardAssumptions').textContent=`股票型稅率採所選假設；原型債券 ETF 在 2017–2026 日資料採免稅。手續費 ${base.fee}% × ${base.discount}% 折扣、交易稅 ${base.tax}%、停泊年息 ${base.parking}%、${base.drip?'股利再投入':'股利留現金'}、${base.wholeShares?'整股':'允許小數股'}。`;renderStage(runs);const out=$('boardRunResult');Object.assign(out.dataset,{xirr:r.xirr,benchmark:r.benchmarkXirr,mdd:r.mdd,exposure:r.utilization,from:r.from,to:r.to,trades:r.trades.length});}
  window.chaoweiImportBoard=(input,meta={})=>{replace(input,'已帶入對話規則；請確認預算、日期後執行。');if(meta.from)$('boardFrom').value=meta.from;if(meta.to)$('boardTo').value=meta.to;if(meta.capital)$('boardCapital').value=meta.capital;window.chaoweiNavigate('board','strategyBoardPage')};
  $('boardHelp').onclick=()=>{let d=$('boardGuide');if(d){d.open=!d.open;return}d=document.createElement('details');d.id='boardGuide';d.className='metric-detail';d.open=true;d.innerHTML='<summary>四步完成一張白板</summary><ol><li>加入 ETF 卡，點編輯選標的。</li><li>加入條件卡，設定指標與門檻。</li><li>連右側圓點到下一張左側圓點；先點連出、再點接入也可以。</li><li>條件接配置，配置接組合；確認預算不超過 100%，再選日期回測。</li></ol><p class="small">拖卡片標題移動，拖空白處平移；Ctrl／Command＋滾輪縮放。鍵盤可用方向鍵移動卡片；不方便拖曳時，使用步驟清單與管理連線。未連入組合的卡片不參與計算。</p>';$('boardStatus').after(d)};
  $('boardTo').value=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'});$('boardFrom').value=String(new Date().getFullYear()-5)+'-01-01';for(const id of ['boardFrom','boardTo','boardCapital'])$(id).addEventListener('change',()=>{runGen++;result=null;$('boardRunResult').replaceChildren();chart?.remove();chart=null;$('boardRunStatus').textContent='日期或預算已變更，請重新執行。'});
@@ -4702,7 +4885,7 @@ function createChaoweiBoardStage(host,options={}){
  // The chart pans and zooms by wheel, drag and pinch; the four step buttons move into the chart settings so the
  // toolbar keeps only the ranges plus 貼合畫面／回到最新區間. They stay available for keyboard users there.
  const zoom=$('chartCard').querySelector('.zoom-controls'),settingsPanel=$('chartIndicatorSettings');
- if(zoom&&settingsPanel){const box=document.createElement('div');box.className='zoom-moved';box.innerHTML='<span class="small">移動與縮放（也可用滑鼠滾輪、拖曳或雙指）</span>';box.append(zoom);settingsPanel.append(box)}
+ if(zoom&&settingsPanel){const box=document.createElement('div');box.className='zoom-moved';box.innerHTML='<span class="small">移動與縮放（也可用滾輪、拖曳框選、Shift＋拖曳或雙指）</span>';box.append(zoom);settingsPanel.append(box)}
 })();
 
 /* ---------- Saved weight plan drives the main water level ----------
@@ -5110,7 +5293,7 @@ const QuantChat=(()=>{
  function install(E){if(!E.STRATEGIES.chat_annual_regime)E.STRATEGIES.chat_annual_regime={day(i,ctx,cfg,acc,st,h,inflow){if(!ctx.chatMa240)ctx.chatMa240=EmaSma(ctx.close,240);const ma=ctx.chatMa240[i];if(!Number.isFinite(ma))return;const on=ctx.close[i]>=ma,target=on?.9:.3;if(st.on!==on||inflow>0)acc.toWeight(i,target,on?'確認收盤站上MA240：90%持股':'確認收盤跌破MA240：30%持股、其餘現金');st.on=on}};if(E.STRATEGIES.chat_indicator)return;E.STRATEGIES.chat_indicator={day(i,ctx,cfg,acc,st){const p=cfg.params;if(p.sell[i]&&acc.shares>0){acc.sell(i,acc.shares,'對話技術規則：反向訊號','exit')}else if(p.buy[i]&&acc.shares<1e-8)acc.buy(i,acc.cash,'對話技術規則：確認日 K 訊號','entry')}}}
  function config(E,p,base){const {ctx,...clean}=base;if(p.kind==='technical'){const signal=technical(ctx,p);return{...clean,entryTranches:0,dcaPeriods:clean.dcaPeriods??'auto',strategy:'chat_indicator',params:signal}}const recipe=p.recipe==='chatLadder'?{strategy:'chat_ladder',params:cleanLadder(p.params)}:presets(E).find(x=>x.id===p.recipe);if(!recipe)throw Error('請選擇支援的規則');return{...clean,entryTranches:0,dcaPeriods:clean.dcaPeriods??'auto',strategy:recipe.strategy,params:{...recipe.params,...p.params},ref:p.recipe==='chatLadder'?{window:String(p.params.window||240),anchorMode:'wick',anchorCount:5,method:'equal'}:{...clean.ref}}}
  const explanations={rsi:'RSI(14) 比較近期平均漲幅與跌幅，採 Wilder 平滑。低讀數不等於一定反彈；此處技術試算預設跌破門檻買進、升破 70 出場。',macd:'MACD 的 DIF 是 EMA12 減 EMA26；訊號線是 DIF 的 EMA9。此處以柱值穿越零作交叉訊號，至少 35 根日 K 才可能確認第一組交叉。',kd:'KD(9,3,3) 由近九根高低價計算 RSV，再平滑成 K、D。低檔交叉只是一個歷史條件；本站 KD 分批策略還會保留核心。',atr:'ATR 衡量真實波幅，含當日高低與相對前收的跳空。它本身沒有買賣方向，請補充要用幾倍 ATR 停損或調整配置。',sharpe:'Sharpe 比較扣除停泊利率後的平均超額報酬與波動；本站以排除外部入金的每日 NAV 計算。數值高不保證未來獲利。',drawdown:'最大回落是 NAV 從過去高點到後續低點的最大跌幅；水下期是尚未回到前高的時間。新入金不算資產成長。',williams:'威廉 %R(14) 是收盤距近十四根最高價的相對位置，範圍 −100 到 0；不是預測機率。',water:'水位比較當時以前的參考區間。0–5 分是依所選方向的條件讀數，不是成功機率，也不是固定持股建議。'};
- function explain(q){if(/搜尋|搜索/.test(q))return '右上角搜尋按鈕可用 ETF 名稱或代號找候選；Enter 選第一筆，Esc 關閉回原頁。';if(/外觀|外观|字體|字体|深色|淺色|浅色/.test(q))return '右上帳號圖示內的「外觀與偏好」可改字級、深淺色與暫停動畫；Google 登入後可同步偏好。';if(/白板|拖曳|拖拉|連線|连线/.test(q))return '先加入 ETF、條件、配置和組合卡。連出圓點接到下一張接入點；不方便拖曳可用步驟清單。預算合計不能超過100%，回測後可逐檔核對成交。';if(/訓練|训练|驗證|验证/.test(q))return '先指定歷史截止日，只用截止以前選規則，再鎖定參數看後段驗證。不能看完驗證成績再反覆調參，卻仍稱為未知未來。';if(/縮放|缩放|拖曳.*圖|拖曳.*图/.test(q))return 'K線先顯示近一個月；可用滾輪或雙指縮放、拖曳平移，也可選全部或自訂日期。「貼合」恢復目前資料的價格範圍。';if(/布林|Bollinger/i.test(q))return '布林通道預設中軌為20期簡單均線，上下軌為該窗價格母體標準差的正負2倍；站上或跌破不代表必然反轉，需指定可回測的條件。';if(/均線|均线|\bMA\b/i.test(q)&&!/MACD/i.test(q))return '簡單均線是最近N根收盤的算術平均。日、週、月K的每一期不同；尚未滿N根不提供成熟數值，不能偷補未來價格。';const matched=[[/MACD/i,'macd'],[/RSI/i,'rsi'],[/KD/i,'kd'],[/ATR/i,'atr'],[/夏普|Sharpe/i,'sharpe'],[/回落|回撤|水下/,'drawdown'],[/威廉|Williams/i,'williams']].filter(([re])=>re.test(q));if(matched.length>1)return matched.slice(0,4).map(([,key])=>explanations[key]).join('\n\n');const key=/MACD/i.test(q)?'macd':/RSI/i.test(q)?'rsi':/KD/i.test(q)?'kd':/ATR/i.test(q)?'atr':/威廉|Williams/i.test(q)?'williams':/夏普|Sharpe/i.test(q)?'sharpe':/回落|回撤|水下/.test(q)?'drawdown':/水位|分數|分数|價格位置|价格位置/.test(q)?'water':null;return key?explanations[key]:'這個問題尚未收錄在本機教學；可開啟 Gemini 解讀，或到方法說明依主題查看。'}
+ function explain(q){if(/搜尋|搜索/.test(q))return '右上角搜尋按鈕可用 ETF 名稱或代號找候選；Enter 選第一筆，Esc 關閉回原頁。';if(/外觀|外观|字體|字体|深色|淺色|浅色/.test(q))return '右上帳號圖示內的「外觀與偏好」可改字級、深淺色與暫停動畫；Google 登入後可同步偏好。';if(/白板|拖曳|拖拉|連線|连线/.test(q))return '先加入 ETF、條件、配置和組合卡。連出圓點接到下一張接入點；不方便拖曳可用步驟清單。預算合計不能超過100%，回測後可逐檔核對成交。';if(/訓練|训练|驗證|验证/.test(q))return '先指定歷史截止日，只用截止以前選規則，再鎖定參數看後段驗證。不能看完驗證成績再反覆調參，卻仍稱為未知未來。';if(/縮放|缩放|拖曳.*圖|拖曳.*图/.test(q))return 'K線先顯示近一個月；可用滾輪或雙指縮放、按住拖曳框選一段放大、Shift＋拖曳平移、雙擊還原，也可選全部或自訂日期。「貼合」恢復目前資料的價格範圍。';if(/布林|Bollinger/i.test(q))return '布林通道預設中軌為20期簡單均線，上下軌為該窗價格母體標準差的正負2倍；站上或跌破不代表必然反轉，需指定可回測的條件。';if(/均線|均线|\bMA\b/i.test(q)&&!/MACD/i.test(q))return '簡單均線是最近N根收盤的算術平均。日、週、月K的每一期不同；尚未滿N根不提供成熟數值，不能偷補未來價格。';const matched=[[/MACD/i,'macd'],[/RSI/i,'rsi'],[/KD/i,'kd'],[/ATR/i,'atr'],[/夏普|Sharpe/i,'sharpe'],[/回落|回撤|水下/,'drawdown'],[/威廉|Williams/i,'williams']].filter(([re])=>re.test(q));if(matched.length>1)return matched.slice(0,4).map(([,key])=>explanations[key]).join('\n\n');const key=/MACD/i.test(q)?'macd':/RSI/i.test(q)?'rsi':/KD/i.test(q)?'kd':/ATR/i.test(q)?'atr':/威廉|Williams/i.test(q)?'williams':/夏普|Sharpe/i.test(q)?'sharpe':/回落|回撤|水下/.test(q)?'drawdown':/水位|分數|分数|價格位置|价格位置/.test(q)?'water':null;return key?explanations[key]:'這個問題尚未收錄在本機教學；可開啟 Gemini 解讀，或到方法說明依主題查看。'}
  function verifyNarrative(text,facts){if(!facts)return{ok:true};const safety=String(text).replace(/(?:不|不能|無法|无法|並不|并不)保[證证][^。；\n]{0,20}[獲获]利/g,'');if(/保證.*獲利|保证.*获利|穩賺|稳赚|必勝|必胜|一定.*賺|一定.*赚/.test(safety))return{ok:false,reason:'保證性敘述'};const allowed=['annual','dcaAnnual','buyHoldAnnual','mdd','dcaMdd','exposure'].map(k=>Number(facts[k])*100).filter(Number.isFinite);if(Number.isFinite(facts.annual)&&Number.isFinite(facts.dcaAnnual))allowed.push((facts.annual-facts.dcaAnnual)*100);for(const [key,v] of Object.entries(facts.parameters||{}))if(['core','drop','step','takeProfit','low','high','trim','bias','marginDrop'].includes(key)&&Number.isFinite(v))allowed.push(v);for(const row of facts.ranking||[])for(const k of ['annual','mdd'])if(Number.isFinite(row[k]))allowed.push(row[k]*100);for(const match of String(text).matchAll(/([+−-]?\d+(?:\.\d+)?)\s*(?:%|％|個百分點|个百分点)/g)){const n=Number(match[1].replace('−','-')),digits=match[1].split('.')[1]?.length||0,tolerance=.5*10**(-digits)+1e-8;if(!allowed.some(v=>Math.abs(n-v)<=tolerance)&&![facts.mdd,facts.dcaMdd,...(facts.ranking||[]).map(x=>x.mdd)].filter(Number.isFinite).some(v=>n<=0&&Math.abs(n+v*100)<=tolerance))return{ok:false,reason:'未核對數值'}}return{ok:true}}
 
  function presets(E){return [...E.PRESETS,{id:'chatAnnual',family:'trend',name:'年線體制配置（MA240）',strategy:'chat_annual_regime',params:{}}]}
@@ -5146,7 +5329,7 @@ const QuantChat=(()=>{
  function clearResult(n){const old=n.querySelector('.quant-result');if(old){const fn=richCleanups.get(old);fn?.();charts=charts.filter(x=>x!==fn);richCleanups.delete(old);old.remove()}}
  function resultCard(n,r,ctx,p){clearResult(n);const card=document.createElement('div');card.className='quant-result';card.dataset.code=p.code;card.dataset.annual=btAnnual(r);card.dataset.dca=btAnnual(r.dca,r.monthly);card.dataset.mdd=r.mdd;card.dataset.from=r.start;card.dataset.to=r.end;card.innerHTML='<h3>'+esc(p.code+' '+(catalog.find(x=>x.code===p.code)?.name||''))+' · 歷史試算</h3><div class="quant-result-metrics">'+[['策略年化',pctText(btAnnual(r)),btAnnual(r)],['同期定投',pctText(btAnnual(r.dca,r.monthly)),btAnnual(r.dca,r.monthly)],['最大回落','−'+fmt(r.mdd*100,1)+'%',-r.mdd],['平均持股',fmt(r.utilization*100,0)+'%',null]].map(([label,v,s])=>'<div><small>'+label+'</small><strong class="'+(s>0?'up':s<0?'down':'')+'">'+v+'</strong></div>').join('')+'</div><div class="metric-meter" role="img" aria-label="平均持股 '+fmt(r.utilization*100,1)+'%"><i style="width:'+Math.max(0,Math.min(100,r.utilization*100))+'%"></i></div><p class="quant-assumptions">'+r.start+' 至 '+r.end+' · '+r.series.length+' 個確認交易日 · '+esc(btFundingText(r))+' · '+(r.fill==='nextOpen'?'T+1 開盤＋'+r.slipBps+' bps':'T 日收盤理想成交')+' · '+(r.cfg.drip?'股利再投入':'股利留現金')+'。圖先顯示近240個交易日，績效涵蓋上述完整區間。'+(r.years<1?'實際歷史不足一年，年化不能當成長期證據。':'')+'</p><div class="quant-chart-tabs" role="tablist" aria-label="對話回測圖表"><button class="pill mini" type="button" role="tab" aria-selected="true" data-chat-plot="candle">K 線買賣點</button><button class="pill mini" type="button" role="tab" aria-selected="false" data-chat-plot="asset">累積資產</button></div><div class="quant-chat-stage"></div><div class="quant-asset-panel" hidden><div class="quant-assets" aria-label="策略、定投與買進持有資產曲線"></div><p class="small">青綠：策略 · 金色：定投 · 紫色：買進持有；與價格主圖的縱軸不同。</p></div>';n.append(card);card.querySelector('h3').textContent=p.code+' '+(catalog.find(x=>x.code===p.code)?.name||'')+' · '+(p.recipe==='chatLadder'?'對話回檔分批':QuantChat.presets(E).find(x=>x.id===p.recipe)?.name||'技術條件')+'歷史試算';if(p.kind==='backtest'&&!n.querySelector('.quant-comparison')){const label=document.createElement('label');label.className='quant-strategy-select';label.textContent='檢視策略';const select=document.createElement('select');select.setAttribute('aria-label','對話圖表策略');const choices=QuantChat.presets(E);if(p.recipe==='chatLadder')choices.unshift({id:'chatLadder',name:'本次對話回檔分批',params:p.params});for(const x of choices){const o=document.createElement('option');o.value=x.id;o.textContent=x.name;o.selected=x.id===p.recipe;select.append(o)}select.onchange=()=>{const recipe=choices.find(x=>x.id===select.value),next={...p,recipe:recipe.id,params:recipe.params};const a=ctx.bars.findIndex(x=>x.date===r.start),z=ctx.bars.findIndex(x=>x.date===r.end),result=E.run(ctx,QuantChat.config(E,next,base(ctx,next)),a,z);previous=next;resultCard(n,result,ctx,next);n.querySelectorAll('.quant-ai-explanation').forEach(el=>el.hidden=el.dataset.recipe!==recipe.id)};label.append(select);card.querySelector('h3').after(label)}const rule=document.createElement('details');rule.className='metric-detail';rule.innerHTML='<summary>查看本次規則與假設</summary>';const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.textContent=JSON.stringify({strategy:r.cfg.strategy,parameters:p.kind==='technical'?{indicator:p.indicator,...p.params}:r.cfg.params,reference:r.cfg.ref,capital:r.cfg.capital,installments:r.N,funding:r.cfg.funding,capitalMode:r.cfg.capitalMode,latestConfirmedPrice:{date:ctx.bars.at(-1).date,close:ctx.close.at(-1)},endPrice:{date:r.end,close:ctx.close[ctx.bars.findIndex(b=>b.date===r.end)]},fee:r.cfg.fee,discount:r.cfg.discount,tax:r.cfg.tax,parking:r.cfg.parking,fill:r.cfg.fill,slipBps:r.cfg.slipBps},null,2);rule.append(pre);card.append(rule);
   let asset=null,syncing=false,viewRange=null;const stageView=createChaoweiBoardStage(card.querySelector('.quant-chat-stage'),{fullControls:true,onRange:v=>{if(syncing)return;viewRange=v;if(asset&&!card.querySelector('.quant-asset-panel').hidden){syncing=true;try{asset.timeScale().setVisibleLogicalRange(v)}finally{syncing=false}}}}),plan={weight:100,preset:p.recipe||'',strategyParams:p.params,ruleIds:[],ruleNames:[]};stageView.render([{...r,code:p.code,plan,ctx,executions:StrategyBoard.executions(r,plan,ctx)}]);
-  const plot=card.querySelector('.quant-assets');asset=LightweightCharts.createChart(plot,{...chartOptions(),width:plot.clientWidth||900,height:340});const series=[];for(const [rows,color,width] of [[r.series,'#148c9a',3],[r.dca.series,'#c18c25',2],[r.bh.series,'#9c88d7',2]]){const s=asset.addLineSeries({color,lineWidth:width,priceLineVisible:false});s.setData(rows.map(x=>({time:x.time,value:x.value})));series.push(s)}asset.timeScale().setVisibleLogicalRange(viewRange||{from:Math.max(-.5,r.series.length-240-.5),to:r.series.length-.5});asset.timeScale().subscribeVisibleLogicalRangeChange(v=>{if(v&&!syncing&&!card.querySelector('.quant-asset-panel').hidden&&plot.clientWidth>1){viewRange=v;syncing=true;try{stageView.setVisibleRange(v)}finally{syncing=false}}});const removeAssetReadout=ChartReadouts.equity(plot,asset,()=>r);TideMotion.canvas(plot);const lastAsset=r.series.at(-1);if(lastAsset)TideMotion.closeDot(plot,asset,series[0],{time:lastAsset.time,value:lastAsset.value},'#148c9a');const ro=new ResizeObserver(()=>asset.applyOptions({width:plot.clientWidth||900}));ro.observe(plot);const refresh=()=>{stageView.refresh();asset.applyOptions(chartOptions())};refreshers.add(refresh);const cleanup=()=>{refreshers.delete(refresh);stageView.clear();ro.disconnect();removeAssetReadout();asset.remove()};richCleanups.set(card,cleanup);charts.push(cleanup);card.querySelectorAll('[data-chat-plot]').forEach(b=>b.onclick=()=>{const saved=viewRange,candle=b.dataset.chatPlot==='candle';card.querySelector('.quant-chat-stage').classList.toggle('show-assets',!candle);card.querySelector('.quant-asset-panel').hidden=candle;card.querySelectorAll('[data-chat-plot]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));asset.applyOptions({width:plot.clientWidth||900});requestAnimationFrame(()=>requestAnimationFrame(()=>{if(!saved||!card.isConnected)return;syncing=true;try{viewRange=saved;asset.timeScale().setVisibleLogicalRange(saved);stageView.setVisibleRange(saved)}finally{syncing=false}}))});
+  const plot=card.querySelector('.quant-assets');asset=LightweightCharts.createChart(plot,{...chartOptions(),width:plot.clientWidth||900,height:340});const series=[];for(const [rows,color,width] of [[r.series,'#148c9a',3],[r.dca.series,'#c18c25',2],[r.bh.series,'#9c88d7',2]]){const s=asset.addLineSeries({color,lineWidth:width,priceLineVisible:false});s.setData(rows.map(x=>({time:x.time,value:x.value})));series.push(s)}asset.timeScale().setVisibleLogicalRange(viewRange||{from:Math.max(-.5,r.series.length-240-.5),to:r.series.length-.5});asset.timeScale().subscribeVisibleLogicalRangeChange(v=>{if(v&&!syncing&&!card.querySelector('.quant-asset-panel').hidden&&plot.clientWidth>1){viewRange=v;syncing=true;try{stageView.setVisibleRange(v)}finally{syncing=false}}});ChartZoom.native(plot,asset,{count:()=>r.series.length});const removeAssetReadout=ChartReadouts.equity(plot,asset,()=>r);TideMotion.canvas(plot);const lastAsset=r.series.at(-1);if(lastAsset)TideMotion.closeDot(plot,asset,series[0],{time:lastAsset.time,value:lastAsset.value},'#148c9a');const ro=new ResizeObserver(()=>asset.applyOptions({width:plot.clientWidth||900}));ro.observe(plot);const refresh=()=>{stageView.refresh();asset.applyOptions(chartOptions())};refreshers.add(refresh);const cleanup=()=>{refreshers.delete(refresh);stageView.clear();ro.disconnect();removeAssetReadout();asset.remove()};richCleanups.set(card,cleanup);charts.push(cleanup);card.querySelectorAll('[data-chat-plot]').forEach(b=>b.onclick=()=>{const saved=viewRange,candle=b.dataset.chatPlot==='candle';card.querySelector('.quant-chat-stage').classList.toggle('show-assets',!candle);card.querySelector('.quant-asset-panel').hidden=candle;card.querySelectorAll('[data-chat-plot]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));asset.applyOptions({width:plot.clientWidth||900});requestAnimationFrame(()=>requestAnimationFrame(()=>{if(!saved||!card.isConnected)return;syncing=true;try{viewRange=saved;asset.timeScale().setVisibleLogicalRange(saved);stageView.setVisibleRange(saved)}finally{syncing=false}}))});
   if(p.kind==='backtest'&&r.funding?.type!=='annual'&&!r.monthly&&String(r.cfg.ref.window)==='240'&&r.cfg.ref.method==='equal'&&r.cfg.ref.anchorMode==='wick'){const b=document.createElement('button');b.type='button';b.className='pill mini';b.textContent='將規則帶入策略白板';b.onclick=()=>{const next=StrategyBoard.example();next.nodes=next.nodes.filter(x=>x.type!=='condition');next.edges=[{from:'etf-a',to:'allocation-a'},{from:'allocation-a',to:'portfolio'}];next.nodes.find(x=>x.type==='asset').params.code=p.code;const a=next.nodes.find(x=>x.type==='allocation');a.params={weight:100,on:100,off:0,preset:p.recipe,strategyParams:p.params,installments:r.cfg.dcaPeriods==='auto'?0:r.cfg.dcaPeriods};close();window.chaoweiImportBoard(next,{from:r.start,to:r.end,capital:r.cfg.capital})};card.append(b)}const apply=document.createElement('button');apply.type='button';apply.className='pill mini';apply.textContent='將規則與預算帶入 ETF 回測';apply.onclick=async()=>{close();if(selected!==p.code){selected=p.code;await loadBars()}Object.assign(settings.bt,{...Object.fromEntries(['fee','discount','tax','fill','slipBps','parking','drip','wholeShares','entryTranches'].map(k=>[k,r.cfg[k]])),sync:false,ref:{...r.cfg.ref},capital:r.cfg.capital,capitalMode:r.cfg.capitalMode,dcaPeriods:r.cfg.dcaPeriods,funding:JSON.parse(JSON.stringify(r.cfg.funding)),strategy:r.cfg.strategy,params:{...r.cfg.params},preset:QuantChat.presets(E).some(x=>x.id===p.recipe)?p.recipe:'custom',period:'custom',from:r.start,to:r.end});save();btFillForm();renderBacktest();window.chaoweiNavigate('etf','backtestCard')};if(p.kind!=='technical')card.append(apply);if(r.funding?.type==='annual'||r.monthly){const note=document.createElement('p');note.className='small';note.textContent='此預算含後續入金，請帶入 ETF 回測；白板目前使用期初資金池，避免匯入後變更到帳方式。';card.append(note)}return{code:p.code,recipe:p.recipe,from:r.start,to:r.end,capital:r.cfg.capital,annual:btAnnual(r),dcaAnnual:btAnnual(r.dca,r.monthly),buyHoldAnnual:btAnnual(r.bh,r.funding?r.monthly:false),mdd:r.mdd,dcaMdd:r.dca.mdd,exposure:r.utilization,buys:r.trades.filter(t=>t.type==='buy').length,sells:r.trades.filter(t=>t.type==='sell').length,clientComputed:true,parameters:Object.fromEntries(Object.entries(r.cfg.params).filter(([,v])=>typeof v==='number'&&Number.isFinite(v))),assumptions:r.cfg.fill+';'+r.slipBps+'bps;'+r.N+' installments;'+JSON.stringify(r.cfg.funding)};
  }
  async function submit(question){if(busy)return;const mine=++generation;busy=true;$('quantSend').disabled=true;input.value='';message(question,'user');const n=message(''),answer=n.querySelector('.quant-answer'),step=flow(n),start=performance.now(),deadline=Date.now()+22000;let p=QuantChat.parse(question,{code:selected,capital:Number(settings.bt?.capital)||1200000,from:bars[btStart(settings.bt.period)]?.date,to:bars[btEnd()]?.date,reference:{...btRef()},funding:{...settings.bt.funding,capitalMode:settings.bt.capitalMode,dcaPeriods:settings.bt.dcaPeriods},codes:catalog.map(x=>x.code)},previous);n.dataset.turnStarted=String(Date.now());history.push({role:'user',text:question});try{
@@ -5777,9 +5960,21 @@ function setTideTone(card, location) {
       `<p class="small">加權指數線：每日${NAMES[key].primary}高於或等於分界畫紅色，低於畫綠色。${ratioLine?'下方長條同一條分界。':m.threshold==='zero'?'下方長條以零為界：正值紅、負值綠。':'下方長條以區間均值為界：高於均值紅、低於綠。'}</p>`;
     tools.querySelector('input').addEventListener('change',e=>{const n=Number(e.target.value);if(!Number.isFinite(n)||key==='pcr'&&n<=0)return;settings[NAMES[key].thresholdKey]=n;save();paint(key)});
     trendPanel.append(tools);
-    trendPanel.append(charts(key,rows,m,threshold));
+    trendPanel.append(zoomable(key,rows,m,threshold));
   }
-  function charts(key,rows,m,threshold){
+  function zoomable(key,all,m,threshold){
+    const host=document.createElement('div'),n=all.length,line=SC.line(m,all.map(r=>r[m.id]),threshold);host.className='sentiment-zoom';let win={a:0,b:n-1};
+    const draw=next=>{if(next){if(next.a===win.a&&next.b===win.b)return;win=next;hoverIndex=null}
+      const node=charts(key,all.slice(win.a,win.b+1),m,threshold,line);host.replaceChildren(node);
+      if(win.b-win.a+1<n){const back=document.createElement('button');back.type='button';back.className='pill mini zoom-reset';back.textContent='還原';back.addEventListener('click',()=>draw({a:0,b:n-1}));node.querySelector('figcaption').append(back)}};
+    draw();
+    ChartZoom.gestures(host,{plot(){const list=[...host.querySelectorAll('svg.sc-plot')],p=ChartZoom.svgPlot(list[0]);return p&&{...p,bottom:list.at(-1).getBoundingClientRect().bottom}},
+      select:(f0,f1)=>draw(ChartZoom.box(n,win,f0,f1)),zoom:(focus,k)=>draw(ChartZoom.scale(n,win,focus,k)),pan:by=>draw(ChartZoom.shift(n,win,by*(win.b-win.a+1))),reset:()=>draw({a:0,b:n-1}),full:()=>win.b-win.a+1===n,
+      label:(f0,f1)=>{const w=ChartZoom.box(n,win,f0,f1);return all[w.a].date+' 至 '+all[w.b].date}});
+    const hint=document.createElement('p');hint.className='small zoom-hint';hint.textContent=ChartZoom.HINT;
+    const outer=document.createElement('div');outer.append(host,hint);return outer;
+  }
+  function charts(key,rows,m,threshold,fixedLine){
     const wrap=document.createElement('section');wrap.className='sentiment-charts';
     const W=Math.max(280,Math.round(trendPanel.clientWidth||640)),phone=innerWidth<600,HA=phone?220:270,HB=phone?160:200,P={l:10,r:phone?54:70,t:12,b:24},pw=W-P.l-P.r;
     const idx=new Map(market.filter(x=>!x.intraday).map(x=>[x.date,x.index])),primary=key==='pcr'?'oiRatio':'ratio';
@@ -5792,16 +5987,16 @@ function setTideTone(card, location) {
       let segs='';for(let i=1;i<rows.length;i++){if(!Number.isFinite(ix[i])||!Number.isFinite(ix[i-1]))continue;segs+=`<line x1="${X(i-1).toFixed(1)}" y1="${Y(ix[i-1]).toFixed(1)}" x2="${X(i).toFixed(1)}" y2="${Y(ix[i]).toFixed(1)}" stroke="${SC.side(rows[i][primary],threshold)==='rise'?RISE:FALL}" stroke-width="2.2" stroke-linecap="round"/>`}
       const dots=rows.length<=70?rows.map((r,i)=>Number.isFinite(ix[i])?`<circle cx="${X(i).toFixed(1)}" cy="${Y(ix[i]).toFixed(1)}" r="2.4" fill="${SC.side(r[primary],threshold)==='rise'?RISE:FALL}"/>`:'').join(''):'';
       const hiI=ix.indexOf(Math.max(...iv)),loI=ix.indexOf(Math.min(...iv));
-      a=`<svg class="sc-plot" data-tide-plot viewBox="0 0 ${W} ${HA}" width="${W}" height="${HA}" role="img" aria-label="加權指數，依${NAMES[key].primary}著色：紅＝高於或等於 ${threshold}${NAMES[key].unit}，綠＝低於">`+
+      a=`<svg class="sc-plot" data-tide-plot data-plot-left="${P.l}" data-plot-right="${W-P.r}" viewBox="0 0 ${W} ${HA}" width="${W}" height="${HA}" role="img" aria-label="加權指數，依${NAMES[key].primary}著色：紅＝高於或等於 ${threshold}${NAMES[key].unit}，綠＝低於">`+
         ticks(rows,X,HA,P)+`<g data-tide-base="${HA-P.b}">${segs}${dots}</g>`+
         `<text x="${W-P.r+6}" y="${Y(ix[hiI])+4}" class="rc-axis">${fmt(ix[hiI],0)}</text><text x="${W-P.r+6}" y="${Y(ix[loI])+4}" class="rc-axis">${fmt(ix[loI],0)}</text>`+
         `<line class="sc-cross" x1="0" x2="0" y1="${P.t}" y2="${HA-P.b}" visibility="hidden"/></svg>`;
     }else a='<p class="small">加權指數資料讀取中。</p>';
     // Chart B: the selected metric as daily bars against its line.
-    const vals=rows.map(r=>r[m.id]),line=SC.line(m,vals,threshold),lo=Math.min(0,...vals,line),hi=Math.max(0,...vals,line),Y=v=>P.t+(hi-v)/((hi-lo)||1)*(HB-P.t-P.b),bw=Math.max(1,pw/rows.length*.72);
+    const vals=rows.map(r=>r[m.id]),line=fixedLine??SC.line(m,vals,threshold),lo=Math.min(0,...vals,line),hi=Math.max(0,...vals,line),Y=v=>P.t+(hi-v)/((hi-lo)||1)*(HB-P.t-P.b),bw=Math.max(1,pw/rows.length*.72);
     const barsSvg=rows.map((r,i)=>{const v=r[m.id],y0=Y(0),y=Y(v);return`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${Math.min(y,y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.6,Math.abs(y0-y)).toFixed(1)}" fill="${SC.side(v,line)==='rise'?RISE:FALL}" opacity=".85"/>`}).join('');
     const lineLabel=m.threshold==='mean'?'均值 '+m.format(line):m.threshold==='zero'?'零軸':'分界 '+m.format(line);
-    const b=`<svg class="sc-plot" viewBox="0 0 ${W} ${HB}" width="${W}" height="${HB}" role="img" aria-label="${m.long}每日長條，${lineLabel}以上紅色、以下綠色">`+ticks(rows,X,HB,P)+barsSvg+
+    const b=`<svg class="sc-plot" data-plot-left="${P.l}" data-plot-right="${W-P.r}" viewBox="0 0 ${W} ${HB}" width="${W}" height="${HB}" role="img" aria-label="${m.long}每日長條，${lineLabel}以上紅色、以下綠色">`+ticks(rows,X,HB,P)+barsSvg+
       `<line x1="${P.l}" x2="${P.l+pw}" y1="${Y(line).toFixed(1)}" y2="${Y(line).toFixed(1)}" class="sc-line"/><text x="${W-P.r+6}" y="${Y(line)+4}" class="rc-axis sc-line-label">${lineLabel}</text>`+
       `<text x="${W-P.r+6}" y="${Y(Math.max(...vals))+4}" class="rc-axis">${m.format(Math.max(...vals))}</text>`+
       `<line class="sc-cross" x1="0" x2="0" y1="${P.t}" y2="${HB-P.b}" visibility="hidden"/></svg>`;

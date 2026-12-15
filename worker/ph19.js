@@ -39,9 +39,21 @@
       `<p class="small">加權指數線：每日${NAMES[key].primary}高於或等於分界畫紅色，低於畫綠色。${ratioLine?'下方長條同一條分界。':m.threshold==='zero'?'下方長條以零為界：正值紅、負值綠。':'下方長條以區間均值為界：高於均值紅、低於綠。'}</p>`;
     tools.querySelector('input').addEventListener('change',e=>{const n=Number(e.target.value);if(!Number.isFinite(n)||key==='pcr'&&n<=0)return;settings[NAMES[key].thresholdKey]=n;save();paint(key)});
     trendPanel.append(tools);
-    trendPanel.append(charts(key,rows,m,threshold));
+    trendPanel.append(zoomable(key,rows,m,threshold));
   }
-  function charts(key,rows,m,threshold){
+  function zoomable(key,all,m,threshold){
+    const host=document.createElement('div'),n=all.length,line=SC.line(m,all.map(r=>r[m.id]),threshold);host.className='sentiment-zoom';let win={a:0,b:n-1};
+    const draw=next=>{if(next){if(next.a===win.a&&next.b===win.b)return;win=next;hoverIndex=null}
+      const node=charts(key,all.slice(win.a,win.b+1),m,threshold,line);host.replaceChildren(node);
+      if(win.b-win.a+1<n){const back=document.createElement('button');back.type='button';back.className='pill mini zoom-reset';back.textContent='還原';back.addEventListener('click',()=>draw({a:0,b:n-1}));node.querySelector('figcaption').append(back)}};
+    draw();
+    ChartZoom.gestures(host,{plot(){const list=[...host.querySelectorAll('svg.sc-plot')],p=ChartZoom.svgPlot(list[0]);return p&&{...p,bottom:list.at(-1).getBoundingClientRect().bottom}},
+      select:(f0,f1)=>draw(ChartZoom.box(n,win,f0,f1)),zoom:(focus,k)=>draw(ChartZoom.scale(n,win,focus,k)),pan:by=>draw(ChartZoom.shift(n,win,by*(win.b-win.a+1))),reset:()=>draw({a:0,b:n-1}),full:()=>win.b-win.a+1===n,
+      label:(f0,f1)=>{const w=ChartZoom.box(n,win,f0,f1);return all[w.a].date+' 至 '+all[w.b].date}});
+    const hint=document.createElement('p');hint.className='small zoom-hint';hint.textContent=ChartZoom.HINT;
+    const outer=document.createElement('div');outer.append(host,hint);return outer;
+  }
+  function charts(key,rows,m,threshold,fixedLine){
     const wrap=document.createElement('section');wrap.className='sentiment-charts';
     const W=Math.max(280,Math.round(trendPanel.clientWidth||640)),phone=innerWidth<600,HA=phone?220:270,HB=phone?160:200,P={l:10,r:phone?54:70,t:12,b:24},pw=W-P.l-P.r;
     const idx=new Map(market.filter(x=>!x.intraday).map(x=>[x.date,x.index])),primary=key==='pcr'?'oiRatio':'ratio';
@@ -54,16 +66,16 @@
       let segs='';for(let i=1;i<rows.length;i++){if(!Number.isFinite(ix[i])||!Number.isFinite(ix[i-1]))continue;segs+=`<line x1="${X(i-1).toFixed(1)}" y1="${Y(ix[i-1]).toFixed(1)}" x2="${X(i).toFixed(1)}" y2="${Y(ix[i]).toFixed(1)}" stroke="${SC.side(rows[i][primary],threshold)==='rise'?RISE:FALL}" stroke-width="2.2" stroke-linecap="round"/>`}
       const dots=rows.length<=70?rows.map((r,i)=>Number.isFinite(ix[i])?`<circle cx="${X(i).toFixed(1)}" cy="${Y(ix[i]).toFixed(1)}" r="2.4" fill="${SC.side(r[primary],threshold)==='rise'?RISE:FALL}"/>`:'').join(''):'';
       const hiI=ix.indexOf(Math.max(...iv)),loI=ix.indexOf(Math.min(...iv));
-      a=`<svg class="sc-plot" data-tide-plot viewBox="0 0 ${W} ${HA}" width="${W}" height="${HA}" role="img" aria-label="加權指數，依${NAMES[key].primary}著色：紅＝高於或等於 ${threshold}${NAMES[key].unit}，綠＝低於">`+
+      a=`<svg class="sc-plot" data-tide-plot data-plot-left="${P.l}" data-plot-right="${W-P.r}" viewBox="0 0 ${W} ${HA}" width="${W}" height="${HA}" role="img" aria-label="加權指數，依${NAMES[key].primary}著色：紅＝高於或等於 ${threshold}${NAMES[key].unit}，綠＝低於">`+
         ticks(rows,X,HA,P)+`<g data-tide-base="${HA-P.b}">${segs}${dots}</g>`+
         `<text x="${W-P.r+6}" y="${Y(ix[hiI])+4}" class="rc-axis">${fmt(ix[hiI],0)}</text><text x="${W-P.r+6}" y="${Y(ix[loI])+4}" class="rc-axis">${fmt(ix[loI],0)}</text>`+
         `<line class="sc-cross" x1="0" x2="0" y1="${P.t}" y2="${HA-P.b}" visibility="hidden"/></svg>`;
     }else a='<p class="small">加權指數資料讀取中。</p>';
     // Chart B: the selected metric as daily bars against its line.
-    const vals=rows.map(r=>r[m.id]),line=SC.line(m,vals,threshold),lo=Math.min(0,...vals,line),hi=Math.max(0,...vals,line),Y=v=>P.t+(hi-v)/((hi-lo)||1)*(HB-P.t-P.b),bw=Math.max(1,pw/rows.length*.72);
+    const vals=rows.map(r=>r[m.id]),line=fixedLine??SC.line(m,vals,threshold),lo=Math.min(0,...vals,line),hi=Math.max(0,...vals,line),Y=v=>P.t+(hi-v)/((hi-lo)||1)*(HB-P.t-P.b),bw=Math.max(1,pw/rows.length*.72);
     const barsSvg=rows.map((r,i)=>{const v=r[m.id],y0=Y(0),y=Y(v);return`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${Math.min(y,y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.6,Math.abs(y0-y)).toFixed(1)}" fill="${SC.side(v,line)==='rise'?RISE:FALL}" opacity=".85"/>`}).join('');
     const lineLabel=m.threshold==='mean'?'均值 '+m.format(line):m.threshold==='zero'?'零軸':'分界 '+m.format(line);
-    const b=`<svg class="sc-plot" viewBox="0 0 ${W} ${HB}" width="${W}" height="${HB}" role="img" aria-label="${m.long}每日長條，${lineLabel}以上紅色、以下綠色">`+ticks(rows,X,HB,P)+barsSvg+
+    const b=`<svg class="sc-plot" data-plot-left="${P.l}" data-plot-right="${W-P.r}" viewBox="0 0 ${W} ${HB}" width="${W}" height="${HB}" role="img" aria-label="${m.long}每日長條，${lineLabel}以上紅色、以下綠色">`+ticks(rows,X,HB,P)+barsSvg+
       `<line x1="${P.l}" x2="${P.l+pw}" y1="${Y(line).toFixed(1)}" y2="${Y(line).toFixed(1)}" class="sc-line"/><text x="${W-P.r+6}" y="${Y(line)+4}" class="rc-axis sc-line-label">${lineLabel}</text>`+
       `<text x="${W-P.r+6}" y="${Y(Math.max(...vals))+4}" class="rc-axis">${m.format(Math.max(...vals))}</text>`+
       `<line class="sc-cross" x1="0" x2="0" y1="${P.t}" y2="${HB-P.b}" visibility="hidden"/></svg>`;

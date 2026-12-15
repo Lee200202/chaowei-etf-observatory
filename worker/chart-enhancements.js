@@ -255,7 +255,7 @@ function chartOptions(){
     grid:{vertLines:{color:c.grid},horzLines:{color:c.grid}},rightPriceScale:{borderColor:c.border,minimumWidth:Math.round(72*uiFontScale())},
     timeScale:{borderColor:c.border,rightOffset:0,minBarSpacing:0.05,fixLeftEdge:true,fixRightEdge:true},
     crosshair:{mode:0},localization:{locale:'zh-TW',dateFormat:'yyyy-MM-dd'},
-    handleScroll:{mouseWheel:false,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:false}},kineticScroll:{touch:true,mouse:false}};
+    handleScroll:{mouseWheel:false,pressedMouseMove:false,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:false}},kineticScroll:{touch:true,mouse:false}};
 }
 function buildCharts(){
   if(lwc||!window.LightweightCharts)return lwc;
@@ -290,6 +290,8 @@ function buildCharts(){
     for(const to of visiblePanes())if(to!==from)to.timeScale().setVisibleLogicalRange(r);
     lwc.syncing=false;
   });
+  const zoom={count:()=>lwc.data.length,home:()=>setVisible(chartRange)};
+  ChartZoom.native($('chart'),main,zoom);ChartZoom.native($('volChart'),vol,zoom);for(const k of OSC_KEYS)ChartZoom.native($('chart'+OSC_ID[k]),oscCharts[k],zoom);
   main.subscribeCrosshairMove(p=>updateLegend(p?.logical));
   main.subscribeClick(p=>window.chaoweiPins?.onChartClick(p));
   let waveMarkerFrame=0;
@@ -356,7 +358,7 @@ drawChart=function(keepView=false){
   if(oscOn('macd'))guide(s.dif,0,'');
   if(old)main.timeScale().setVisibleLogicalRange(old);else setVisible(chartRange);
   requestAnimationFrame(()=>{const r=main.timeScale().getVisibleLogicalRange();if(!r)return;for(const c of visiblePanes())if(c!==main)c.timeScale().setVisibleLogicalRange(r)});
-  $('chartCaption').textContent=`紅漲綠跌 · 量：張${volumeAdjusted()?'（分割前已換算）':''}${provisional?(liveQuote.isClose?' · 末根為今日收盤報價，待日 K 正本':' · 末根為盤中暫值'):''} · 滾輪縮放、拖曳平移`;
+  $('chartCaption').textContent=`紅漲綠跌 · 量：張${volumeAdjusted()?'（分割前已換算）':''}${provisional?(liveQuote.isClose?' · 末根為今日收盤報價，待日 K 正本':' · 末根為盤中暫值'):''} · 滾輪縮放、拖曳框選放大、Shift＋拖曳平移`;
   $('chart').setAttribute('aria-label',all.length?`${selected} ${ivName()} K，${all[0].date} 至 ${all.at(-1).date}`:'尚未取得 K 線資料');
   risePriceCharts();
   updateLegend(null);renderTechRead(provisional?all.slice(0,-1):all,provisional?technical(all.slice(0,-1)):tech);

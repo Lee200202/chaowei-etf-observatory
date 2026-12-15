@@ -102,9 +102,13 @@ function renderChip(){
   const foot=document.createElement('p');foot.className='small chip-cumulative';foot.textContent=`近 ${prior.length} 個已取得交易日：外陸資累計買賣超 ${(sum>0?'+':'')+sharesToLots(sum)}。投信、政府持有多少單位未由此報表提供。`;
   node.append(foot);
   // 0 = every saved day, drawn by month so ten years stay readable.
-  const range=[20,60,120,240,0].includes(settings.chipRange)?settings.chipRange:60,monthly=range===0;
+  const range=[20,60,120,240,0].includes(settings.chipRange)?settings.chipRange:60;
   chipSplits=splitKey();
-  const history=ChipHistory.series(chipRows.filter(x=>x[0]<=day),{range,adjustments:historyMeta?.adjustments});
+  // Both charts hold the whole history: the buttons only choose the first view, so zooming out always reaches the
+  // oldest saved day. Wide views use monthly totals; zooming in to about a year switches to daily bars.
+  const past=chipRows.filter(x=>x[0]<=day),adjustments=historyMeta?.adjustments;
+  const daily=ChipHistory.series(past,{range:Infinity,adjustments}),months=ChipHistory.series(past,{range:0,adjustments});
+  const view=range?{from:daily[Math.max(0,daily.length-range)][0],to:day}:null;
   const seg=document.createElement('div');seg.className='segment chip-range';seg.setAttribute('aria-label','趨勢期間');
   seg.innerHTML=[[20,'20 日'],[60,'60 日'],[120,'120 日'],[240,'1 年'],[0,'全部']].map(([n,text])=>`<button type="button" data-range="${n}" class="${n===range?'active':''}" aria-pressed="${n===range}">${text}</button>`).join('');
   seg.addEventListener('click',e=>{const b=e.target.closest('[data-range]');if(!b)return;settings.chipRange=Number(b.dataset.range);save();renderChip()});
@@ -112,22 +116,26 @@ function renderChip(){
   const width=Math.max(280,Math.round(node.clientWidth||600));
   // 三大法人: stacked bars per day (buying above zero, selling below), the day's total as a line.
   const lots=v=>Number.isFinite(v)?v/1000:null;
-  node.append(chipChart({title:monthly?'三大法人每月買賣超':'三大法人每日買賣超',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'stack',
+  const flow=(history,monthly)=>({title:monthly?'三大法人每月買賣超':'三大法人每日買賣超',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'stack',
     series:[{name:'外陸資',color:'#d74640',data:history.map(r=>lots(r[1]))},{name:'投信',color:'#18a49b',data:history.map(r=>lots(r[2]))},{name:'自營商',color:'#e3a052',data:history.map(r=>lots(r[3]))}],
-    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',onInspect:monthly?undefined:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)}));
+    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',syncGroup:'chip',dateText:monthly?d=>d.slice(0,7)+' 全月合計':undefined,onInspect:monthly?undefined:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)});
+  node.append(chipChart({...flow(months,true),finer:flow(daily,false),view}));
   // 融資: balance as an area, the ETF close (split-adjusted) as a dashed line on its own right-hand scale.
-  const closeBy=new Map(bars.map(b=>[b.date,b.close])),margin=history.map(r=>Number.isFinite(r[7])?r[7]:null);
-  const firstM=margin.find(Number.isFinite),lastM=[...margin].reverse().find(Number.isFinite);
-  node.append(chipChart({title:'融資餘額趨勢',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'area',
-    series:[{name:'融資餘額',color:'#0e7490',data:margin}],right:{name:`${selected} 收盤`,color:'#9aa5ab',data:history.map(r=>closeBy.get(r[0])??null)},
-    note:Number.isFinite(firstM)&&Number.isFinite(lastM)?`區間變化 ${lastM>=firstM?'+':''}${fmt(lastM-firstM,0)} 張（${firstM?(lastM>=firstM?'+':'')+fmt((lastM/firstM-1)*100,1)+'%':'—'}）`:''}));
+  const closeBy=new Map(bars.map(b=>[b.date,b.close]));
+  const change=data=>{const known=data.filter(Number.isFinite),a=known[0],b=known.at(-1);return known.length?`區間變化 ${b>=a?'+':''}${fmt(b-a,0)} 張（${a?(b>=a?'+':'')+fmt((b/a-1)*100,1)+'%':'—'}）`:''};
+  const balance=(history,monthly)=>({title:'融資餘額趨勢',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'area',
+    series:[{name:'融資餘額',color:'#0e7490',data:history.map(r=>Number.isFinite(r[7])?r[7]:null)}],right:{name:`${selected} 收盤`,color:'#9aa5ab',data:history.map(r=>closeBy.get(r[0])??null)},
+    note:change,syncGroup:'chip'});
+  node.append(chipChart({...balance(months,true),finer:balance(daily,false),view}));
   const m=document.createElement('p');m.className='small chip-daily-margin';m.textContent=`${day} 融資餘額 ${Number.isFinite(row[7])?fmt(row[7],0)+' 張':'暫無資料'} · 融券餘額 ${Number.isFinite(row[8])?fmt(row[8],0)+' 張':'暫無資料'}`;node.append(m);
   chipReading(day);updateWeights();
 }
 /* Small SVG trend chart drawn at the card's real pixel width, so labels stay legible on phones.
    kind 'stack': series stacked above/below zero plus an optional total line; kind 'area': one filled line
    plus an optional dashed comparison line on its own right-hand scale. Hover or tap shows that day. */
-function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],format,periodLabel='個交易日',onInspect,height,domain,syncGroup}){
+function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],format,periodLabel='個交易日',onInspect,height,domain,syncGroup,dateText}){
+  // Notes and reference lines may depend on what is on screen, so they can be functions of the visible values.
+  if(typeof note==='function')note=note(series[0].data);if(typeof bands==='function')bands=bands(series[0].data);
   const NS='http://www.w3.org/2000/svg',wrap=document.createElement('div');wrap.className='chip-trend';
   const head=document.createElement('div');head.className='chip-trend-head';head.innerHTML=`<strong></strong><span></span>`;
   head.querySelector('strong').textContent=title;head.querySelector('span').textContent=`${dates[0]||'—'} 至 ${dates.at(-1)||'—'} · 單位：${unit}${note?' · '+note:''}`;wrap.append(head);
@@ -138,7 +146,7 @@ function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],
   if(kind==='stack'){lo=0;hi=0;dates.forEach((_,i)=>{let p=0,q=0;for(const s of series){const v=s.data[i];if(v>0)p+=v;else if(v<0)q+=v}hi=Math.max(hi,p,line?.data[i]??0);lo=Math.min(lo,q,line?.data[i]??0)})}
   else{const ref=[...all,...bands.map(b=>b.value)];lo=Math.min(...ref);hi=Math.max(...ref);const pad=(hi-lo)*0.12||Math.abs(hi)*0.05||1;lo-=pad;hi+=pad}
   const span=hi-lo||1,y=v=>T+(hi-v)/span*(H-T-B),x=i=>L+step*(i+0.5);
-  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('role','img');svg.setAttribute('aria-label',`${title}，${dates.length} ${periodLabel}`);
+  const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.dataset.plotLeft=L;svg.dataset.plotRight=W-R;svg.setAttribute('role','img');svg.setAttribute('aria-label',`${title}，${dates.length} ${periodLabel}`);
   const el=(tag,attrs,parent=svg)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));parent.append(e);return e};
   const plot=el('g',{'data-tide-base':H-B}),barNodes=dates.map(()=>[]);
   const short=v=>Math.abs(v)>=10000?fmt(v/10000,1)+'萬':fmt(v,Math.abs(v)>=100?0:Math.abs(v)>=10?1:2);
@@ -179,7 +187,7 @@ function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],
     const legend=document.createElement('p');legend.className='chip-legend';
     legend.textContent=[...series.map(s=>s.name),line?.name,right?right.name+'（右軸）':''].filter(Boolean).join(' · ');wrap.append(legend);
   }
-  ChartReadouts.svg({host:wrap,plot:svg,dates,x,height:H-B,bars:barNodes,group:syncGroup,onInspect,read:i=>{
+  ChartReadouts.svg({host:wrap,plot:svg,dates,x,height:H-B,bars:barNodes,group:syncGroup,onInspect,dateText,read:i=>{
     const rows=series.map(s=>{
       const value=s.data[i],state=domain?MarketReadout.state(value,domain,unit,unit==='張'?1:2):null;
       return{label:series.length>1?s.name:domain?'':s.name,value:state?.label||(Number.isFinite(value)?valueText(value):'未取得資料'),color:state?.color||s.color};

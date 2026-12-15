@@ -1,7 +1,7 @@
 /* A chart viewport is an inspection of the existing simulation, not a new entry date. */
 (()=>{
   let current=null,logical=null,bound=null,frame=0,busy=false,reindex=false,marks=false,shade=true,projected=null,projectedMode=null,projectedAnchor=-1;
-  const controls=document.createElement('details');controls.className='metric-detail subperiod-controls';controls.id='subperiodControls';controls.innerHTML='<summary>放大查看某段時間</summary><div class="subperiod-quick">'+[['all','全部'],['1','近 1 年'],['3','近 3 年'],['5','近 5 年']].map(([v,t])=>`<button type="button" class="pill mini" data-bt-view="${v}">${t}</button>`).join('')+'</div><div class="controls"><label>起始日期<input type="date" id="viewFrom"></label><label>結束日期<input type="date" id="viewTo"></label><button class="pill mini" id="viewApply" type="button">查看自訂區間</button></div><label class="bt-check"><input type="checkbox" id="viewReindex">以視窗起點歸零（時間加權報酬）</label><label class="bt-check"><input type="checkbox" id="viewMarks">標示區段高低點</label><label class="bt-check"><input type="checkbox" id="viewShade" checked>顯示策略與定額差額底色</label><p class="small" id="viewMessage">拖曳平移、滾輪縮放；圖表視窗不會重設原策略的持倉。</p>';
+  const controls=document.createElement('details');controls.className='metric-detail subperiod-controls';controls.id='subperiodControls';controls.innerHTML='<summary>放大查看某段時間</summary><div class="subperiod-quick">'+[['all','全部'],['1','近 1 年'],['3','近 3 年'],['5','近 5 年']].map(([v,t])=>`<button type="button" class="pill mini" data-bt-view="${v}">${t}</button>`).join('')+'</div><div class="controls"><label>起始日期<input type="date" id="viewFrom"></label><label>結束日期<input type="date" id="viewTo"></label><button class="pill mini" id="viewApply" type="button">查看自訂區間</button></div><label class="bt-check"><input type="checkbox" id="viewReindex">以視窗起點歸零（時間加權報酬）</label><label class="bt-check"><input type="checkbox" id="viewMarks">標示區段高低點</label><label class="bt-check"><input type="checkbox" id="viewShade" checked>顯示策略與定額差額底色</label><p class="small" id="viewMessage">按住拖曳可框選一段放大，滾輪縮放，Shift＋拖曳平移，雙擊看全部；圖表視窗不會重設原策略的持倉。</p>';
   $('btEquity').closest('.bt-equity-wrap').before(controls);controls.querySelector('.subperiod-quick').before(controls.querySelector('.controls'));const banner=document.createElement('div');banner.id='visibleMetrics';banner.className='visible-metrics';controls.append(banner);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('spread-overlay');svg.setAttribute('aria-hidden','true');$('btEquity').append(svg);
   function setWindow(from,to){if(!current||!btCharts)return;const r=VisualMetrics.range(current.series,from,to);if(!r||r.b-r.a<1){$('viewMessage').textContent='這段日期不在本次回測資料中，請調整日期或先延長回測期間。';return}$('viewMessage').textContent='顯示 '+current.series[r.a].time+' 至 '+current.series[r.b].time+'；僅沿用這次回測的既有部位。';btCharts.top.timeScale().setVisibleLogicalRange({from:r.a,to:r.b});schedule()}
@@ -21,13 +21,61 @@
   window.addEventListener('chaowei-typography-changed',schedule);new ResizeObserver(schedule).observe($('btEquity'));if(btResult)btDrawCharts(btResult);
 })();
 
-/* All SVG chip/holder/market history charts share the same zoom, pan and date controls. */
+/* Every SVG history chart (chips, margin, holders, market factors, rolling returns) shares the same zoom, pan and date
+   controls. Optional input.finer is the same chart by day: views of about a year or less use it, wider views use the
+   monthly input. Optional input.view is the first span shown; zooming out still reaches every saved day. */
 (()=>{
-  const original=chipChart;chipChart=function(input){if(input.dates.length<3)return original(input);const outer=document.createElement('div');outer.className='zoomable-history';const tools=document.createElement('div');tools.className='history-zoom-tools';tools.innerHTML='<button class="pill mini" type="button" data-zoom="in">放大</button><button class="pill mini" type="button" data-zoom="out">縮小</button><button class="pill mini" type="button" data-zoom="all">全部</button><label>起<input type="date" class="history-from" aria-label="'+input.title+'起日"></label><label>迄<input type="date" class="history-to" aria-label="'+input.title+'迄日"></label><button class="pill mini" type="button" data-zoom="date">查看</button>';const host=document.createElement('div');host.className='history-zoom-host';const hint=document.createElement('p');hint.className='small';hint.textContent='滑動查值；滾輪縮放，按住 Shift 拖曳平移。手機可用日期與縮放控制。';tools.append(hint);const disclosure=document.createElement('details');disclosure.className='metric-detail history-zoom-controls';disclosure.innerHTML='<summary>縮放與日期</summary>';disclosure.append(tools);outer.append(disclosure,host);let a=0,b=input.dates.length-1,raf=0,drag=null;const from=tools.querySelector('.history-from'),to=tools.querySelector('.history-to');
-    function paint(){raf=0;const cut=s=>s?{...s,data:s.data.slice(a,b+1)}:s;host.replaceChildren(original({...input,dates:input.dates.slice(a,b+1),series:input.series.map(cut),line:cut(input.line),right:cut(input.right)}));from.value=input.dates[a];to.value=input.dates[b];outer.dataset.from=from.value;outer.dataset.to=to.value}
-    function draw(){if(!raf)raf=requestAnimationFrame(paint)}function bounds(x,y){const n=input.dates.length,span=Math.max(2,Math.min(n-1,Math.round(y-x))),start=Math.max(0,Math.min(n-1-span,Math.round(x)));a=start;b=start+span;draw()}
-    function zoom(focus,factor){const span=b-a,next=Math.max(2,Math.min(input.dates.length-1,span*factor)),left=a+span*focus-next*focus;bounds(left,left+next)}tools.addEventListener('click',e=>{const v=e.target.closest('[data-zoom]')?.dataset.zoom;if(v==='in')zoom(.5,.65);if(v==='out')zoom(.5,1.5);if(v==='all')bounds(0,input.dates.length-1);if(v==='date'){const rows=input.dates.map(time=>({time})),r=VisualMetrics.range(rows,from.value,to.value);if(r&&r.b>r.a)bounds(r.a,r.b);else{from.setCustomValidity('此區間沒有至少兩筆資料');from.reportValidity();setTimeout(()=>from.setCustomValidity(''),0)}}});
-    host.addEventListener('wheel',e=>{e.preventDefault();const r=host.getBoundingClientRect();zoom(Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),e.deltaY>0?1.2:.8)},{passive:false});host.addEventListener('pointerdown',e=>{if(e.button!==0||!e.shiftKey)return;drag={x:e.clientX,y:e.clientY,a,b,id:e.pointerId};host.setPointerCapture(e.pointerId)});host.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(e.pointerType==='touch'&&Math.abs(dy)>Math.abs(dx)+10){drag=null;return}if(Math.abs(dx)<6)return;const shift=Math.round(-dx/Math.max(1,host.clientWidth)*(drag.b-drag.a));bounds(drag.a+shift,drag.b+shift)});for(const event of ['pointerup','pointercancel'])host.addEventListener(event,()=>{drag=null});host.tabIndex=0;host.setAttribute('aria-label',input.title+'，加減鍵縮放、左右鍵平移');host.addEventListener('keydown',e=>{if(['+','=','-','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();if(e.key==='+'||e.key==='=')zoom(.5,.65);else if(e.key==='-')zoom(.5,1.5);else{const step=Math.max(1,Math.round((b-a)/4))*(e.key==='ArrowRight'?1:-1);bounds(a+step,b+step)}}});paint();return outer};
+  const DETAIL=260,original=chipChart,groups=new Map();
+  chipChart=function(input){
+    const {finer,view,...base}=input;let levels=[base,finer].filter(Boolean).map(ChartZoom.trim);
+    if(levels.length>1&&(levels[0].dates.length<3||levels[1].dates.length<=DETAIL))levels=[levels[1]];
+    if(levels[0].dates.length<3)return original(levels[0]);
+    const outer=document.createElement('div');outer.className='zoomable-history';
+    const tools=document.createElement('div');tools.className='history-zoom-tools';
+    tools.innerHTML='<button class="pill mini" type="button" data-zoom="in">放大</button><button class="pill mini" type="button" data-zoom="out">縮小</button><button class="pill mini" type="button" data-zoom="all">全部</button><label>起<input type="date" class="history-from"></label><label>迄<input type="date" class="history-to"></label><button class="pill mini" type="button" data-zoom="date">查看</button>';
+    const from=tools.querySelector('.history-from'),to=tools.querySelector('.history-to');from.setAttribute('aria-label',input.title+'起日');to.setAttribute('aria-label',input.title+'迄日');
+    const hint=document.createElement('p');hint.className='small';hint.textContent=ChartZoom.HINT;tools.append(hint);
+    const disclosure=document.createElement('details');disclosure.className='metric-detail history-zoom-controls';disclosure.innerHTML='<summary>縮放與日期</summary>';disclosure.append(tools);
+    const host=document.createElement('div');host.className='history-zoom-host';outer.append(disclosure,host);
+    const last=levels.length-1;let lv=0,win={a:0,b:levels[0].dates.length-1},home=null,raf=0;
+    const dates=()=>levels[lv].dates,coarse=k=>levels.length>1&&k===0;
+    // The calendar span of a window: a monthly point covers its whole month.
+    const span=()=>{const d=dates();return{from:coarse(lv)?d[win.a].slice(0,7)+'-01':d[win.a],to:d[win.b]}};
+    function locate(k,s){
+      const d=levels[k].dates;let a=d.findIndex(x=>x>=s.from),b;if(a<0)a=d.length-1;
+      if(coarse(k)){b=d.findIndex(x=>x>=s.to);if(b<0)b=d.length-1}else{b=d.length-1;while(b>a&&d[b]>s.to)b--}
+      return ChartZoom.clamp(d.length,a,b);
+    }
+    // Choose daily or monthly points for this calendar span.
+    function place(s){const fine=locate(last,s);lv=fine.b-fine.a+1<=DETAIL?last:0;win=lv===last?fine:locate(0,s)}
+    function settle(next){win=next;if(levels.length>1)place(span())}
+    const same=(x,y)=>x.from===y.from&&x.to===y.to;
+    function paint(){
+      raf=0;const s=span(),node=original(ChartZoom.cut(levels[lv],win.a,win.b));
+      if(home&&!same(home,s)){const back=document.createElement('button');back.type='button';back.className='pill mini zoom-reset';back.textContent='還原';back.addEventListener('click',reset);node.querySelector('.chip-trend-head')?.append(back)}
+      host.replaceChildren(node);from.value=s.from;to.value=s.to;outer.dataset.from=s.from;outer.dataset.to=s.to;outer.dataset.points=String(win.b-win.a+1);
+    }
+    const draw=()=>{if(!raf)raf=requestAnimationFrame(paint)};
+    // A chart in the same group (institutions and margin, the two bank charts) moves to the same dates.
+    function tell(){const list=groups.get(input.syncGroup);if(!list)return;const s=span();for(const peer of list){if(!peer.outer.isConnected){list.delete(peer);continue}if(peer.outer!==outer)peer.go(s)}}
+    function move(next){const before=lv+'|'+win.a+'|'+win.b;settle(next);if(before===lv+'|'+win.a+'|'+win.b)return;draw();tell()}
+    function go(s){place(s);draw()}
+    function reset(){go(home);tell()}
+    const n=()=>dates().length,zoom=(focus,factor)=>move(ChartZoom.scale(n(),win,focus,factor)),size=()=>win.b-win.a+1;
+    const all=()=>{const d=levels[last].dates;return{from:d[0],to:d.at(-1)}};
+    tools.addEventListener('click',e=>{const v=e.target.closest('[data-zoom]')?.dataset.zoom;
+      if(v==='in')zoom(.5,.65);if(v==='out')zoom(.5,1.5);if(v==='all'){go(all());tell()}
+      if(v==='date'){const d=levels[last].dates;if(from.value&&to.value&&from.value<to.value&&d.filter(x=>x>=from.value&&x<=to.value).length>1){go({from:from.value,to:to.value});tell()}
+        else{from.setCustomValidity('此區間沒有至少兩筆資料');from.reportValidity();setTimeout(()=>from.setCustomValidity(''),0)}}});
+    ChartZoom.gestures(host,{plot:()=>ChartZoom.svgPlot(host.querySelector('.chip-trend>svg')),select:(f0,f1)=>move(ChartZoom.box(n(),win,f0,f1)),zoom,
+      pan:by=>move(ChartZoom.shift(n(),win,by*size())),reset,full:()=>(lv===0||levels.length===1)&&size()===n(),
+      label:(f0,f1)=>{const d=dates(),w=ChartZoom.box(d.length,win,f0,f1),t=x=>coarse(lv)?x.slice(0,7):x;return t(d[w.a])+' 至 '+t(d[w.b])}});
+    host.tabIndex=0;host.setAttribute('aria-label',input.title+'，加減鍵縮放、左右鍵平移');
+    host.addEventListener('keydown',e=>{if(!['+','=','-','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();
+      if(e.key==='+'||e.key==='=')zoom(.5,.65);else if(e.key==='-')zoom(.5,1.5);else move(ChartZoom.shift(n(),win,Math.max(1,Math.round(size()/4))*(e.key==='ArrowRight'?1:-1)))});
+    if(input.syncGroup){if(!groups.has(input.syncGroup))groups.set(input.syncGroup,new Set());const list=groups.get(input.syncGroup);for(const peer of list)if(!peer.outer.isConnected)list.delete(peer);list.add({outer,go})}
+    place(view||all());home=span();paint();return outer;
+  };
   // Replace charts already drawn before this module was installed.
   if(chipRows.length)renderChip();if(holderRowsByCode.has(selected))renderHolders(selected,holderRowsByCode.get(selected));renderBankTrend();
 })();

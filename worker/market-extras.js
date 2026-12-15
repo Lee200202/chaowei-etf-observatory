@@ -89,19 +89,20 @@ function renderFactorTrend(){
   const months=FACTOR_RANGES.find(r=>r[0]===range)[2];let rows=all;
   if(range==='ref'){rows=all.slice(-marketN())}else if(months<0){rows=all.slice(months)}else if(months){const d=new Date(all.at(-1)[0]+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-months);const from=d.toISOString().slice(0,10);rows=all.filter(x=>x[0]>=from)}
   if(key==='bank')rows=bankVisibleDays().map(row=>[row.date,row.value]);
-  const mean=rows.reduce((total,row)=>total+row[1],0)/rows.length;
-  const bands=key==='bank'?[]:key==='margin'?[{value:0,label:'零軸'}]:[{value:mean,label:'區間均值'}];
+  const bands=key==='bank'?[]:key==='margin'?[{value:0,label:'零軸'}]:data=>{const known=data.filter(Number.isFinite);return[{value:known.reduce((n,v)=>n+v,0)/known.length,label:'區間均值'}]};
   const gauge=$('factorRail').querySelector('[data-trend="'+key+'"] .lookback-gauge');
   if(gauge)trendPanel.append(gauge.cloneNode(true));
   if(key==='bank'){
     let net=0;
     rows=rows.map(([date,value])=>[date,net+=value]);
   }
-  const first=rows[0][1],last=rows.at(-1)[1];
-  trendPanel.append(chipChart({title:def.title,unit:def.unit,domain:key==='bank'?'cumulative':key==='margin'?'margin':null,syncGroup:key==='bank'?'bank':null,width:Math.max(280,Math.round(trendPanel.clientWidth||600)),height:innerWidth<600?315:420,dates:rows.map(x=>x[0]),kind:def.bars?'stack':'area',
+  // The chart holds every saved day and opens on the chosen period; the cumulative bank line starts at that period.
+  const view={from:rows[0][0],to:rows.at(-1)[0]};if(key!=='bank')rows=all;
+  const change=data=>{const known=data.filter(Number.isFinite),first=known[0],last=known.at(-1);return first?`區間 ${last>=first?'+':''}${fmt((last/first-1)*100,1)}%`:''};
+  trendPanel.append(chipChart({view,title:def.title,unit:def.unit,domain:key==='bank'?'cumulative':key==='margin'?'margin':null,syncGroup:key==='bank'?'bank':null,width:Math.max(280,Math.round(trendPanel.clientWidth||600)),height:innerWidth<600?315:420,dates:rows.map(x=>x[0]),kind:def.bars?'stack':'area',
     series:def.bars?[{name:'每日增減',color:RISE,colorBySign:true,data:rows.map(x=>x[1])}]:[{name:def.title,color:def.color,data:rows.map(x=>x[1])}],bands,format:def.fmt,
     right:def.right?(()=>{const r=def.right();return{name:r.name,color:r.color,data:rows.map(x=>r.byDate.get(x[0])??null)}})():undefined,
-    note:def.bars?'零軸為基準':key==='bank'?'從所選區間首日累計':`區間 ${last>=first?'+':''}${fmt((last/first-1)*100,1)}%`}));
+    note:def.bars?'零軸為基準':key==='bank'?'從所選區間首日累計':change}));
 
 }
 let factorWidth=0;window.addEventListener('resize',()=>{const w=trendPanel.clientWidth;if(factorTrendKey&&Math.abs(w-factorWidth)>40){factorWidth=w;clearTimeout(window.__factorResize);window.__factorResize=setTimeout(renderFactorTrend,150)}});

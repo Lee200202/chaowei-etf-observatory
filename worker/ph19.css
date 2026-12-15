@@ -157,3 +157,23 @@ body.editorial-site #top .etf-quick-switch button[aria-pressed="true"]{backgroun
 @media(max-width:759px){.ind-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-grid fieldset:has(#chartType){grid-column:1/-1}}
 @media(max-width:519px){.ind-grid{grid-template-columns:minmax(0,1fr)}.ind-grid fieldset:nth-child(n){grid-column:auto}}
 @media(max-width:519px){.editorial-site #top .chip-range{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%}.editorial-site #top .chip-range button{min-width:0;padding-inline:2px;justify-content:center;text-align:center;white-space:nowrap}}
+/* Chart zoom: the drawn box, its dates, and the way back. Same look on every time chart. */
+.zoom-host{position:relative;cursor:crosshair}
+.history-zoom-host,.history-zoom-host:active{cursor:crosshair}
+.history-zoom-host,.sentiment-zoom{touch-action:pan-y}
+.zoom-host svg{user-select:none;-webkit-user-select:none}
+.zoom-host.zoom-panning,.zoom-host.zoom-panning *{cursor:grabbing!important}
+.zoom-box{position:absolute;z-index:6;pointer-events:none;background:rgba(14,116,144,.14);border:1.5px solid #0e7490;border-radius:6px;box-sizing:border-box}
+.dark .zoom-box{background:rgba(34,211,238,.16);border-color:#22d3ee}
+.zoom-box>span{position:absolute;left:50%;top:6px;transform:translateX(-50%);white-space:nowrap;padding:3px 9px;border-radius:999px;background:#0e7490;color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.zoom-box>span:empty{display:none}
+/* While a box is drawn its own dates are shown, so the value boxes over the plot step aside. */
+.native-readout-host.zoom-drawing>.chart-live-readout,.zoom-drawing .chart-floating-readout{visibility:hidden}
+.zoom-reset{flex:none}
+.sc-figure figcaption .zoom-reset{margin-left:auto}
+.zoom-hint{margin:8px 0 0}
+/* Institutional rows: each needs about 300 px for its label, bar and amount, so columns are added only when they fit. */
+.chip-grid.rd-flow-chart,.editorial-site #top .chip-grid.rd-flow-chart{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px 28px}
+.rd-flow-row{grid-template-columns:auto minmax(35px,1fr) auto}
+.rd-flow-row>span{min-width:3.4em;white-space:nowrap}
+.rd-flow-row>b{min-width:9.5em}

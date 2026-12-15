@@ -3,7 +3,7 @@
 // the box's list); once both are filled, the two series are compared on the days both have data.
 // Hover shows a vertical line on both charts. Double-click (double-tap) locks it as the start; moving right previews
 // the end and a click (or tap) fixes it. The start is always the left end; Esc cancels.
-// Zooming (wheel, + / −) or panning (drag) either chart moves both, so A and B always show the same dates.
+// Zooming (wheel, + / −) boxing (drag) or panning (Shift + drag, finger) either chart moves both, so A and B always show the same dates.
 const CompareSeries={
   index:{title:'加權指數',unit:'點',line:'#0e7490',digits:2,mode:'pct',up:'漲',down:'跌',rows:()=>market.filter(x=>!x.intraday).map(x=>({date:x.date,value:x.index}))},
   volume:{title:'大盤成交股數',unit:'億股',line:'#4f8fa0',digits:1,mode:'pct',up:'增',down:'減',rows:()=>market.filter(x=>!x.intraday).map(x=>({date:x.date,value:x.volume/1e8}))},
@@ -22,7 +22,7 @@ const CompareSeries={
   const slots={a:null,b:null},SLOTS=[{key:'a',tag:'A'},{key:'b',tag:'B'}];
   const spec=k=>({...CompareSeries[slots[k]],key:k,tag:k.toUpperCase()});
   const sec=document.createElement('section');sec.className='range-compare';sec.id='rangeCompare';
-  sec.innerHTML='<div class="range-compare-head"><div><p class="kicker teal">RANGE COMPARE</p><h3>任選兩張卡片，同一段區間</h3><p class="small">按住上方任一張市場卡片往下拖進 A、B 兩個框（手機長按約半秒再拖，或在框內從清單選擇），就會比對同一段區間的漲跌幅度。圖上滑鼠移動會出現直線；在起點連點兩下定住，再往右移到終點點一下確認，Esc 取消。用滾輪或「＋／－」縮放、按住拖曳左右移動，A、B 兩張圖會一起移動。</p></div></div>'+
+  sec.innerHTML='<div class="range-compare-head"><div><p class="kicker teal">RANGE COMPARE</p><h3>任選兩張卡片，同一段區間</h3><p class="small">按住上方任一張市場卡片往下拖進 A、B 兩個框（手機長按約半秒再拖，或在框內從清單選擇），就會比對同一段區間的漲跌幅度。圖上滑鼠移動會出現直線；在起點連點兩下定住，再往右移到終點點一下確認，Esc 取消。用滾輪或「＋／－」縮放、按住拖曳框選一段放大（Shift＋拖曳或手機滑動可左右移動），A、B 兩張圖會一起移動。</p></div></div>'+
     '<div class="rc-slots" role="group" aria-label="比較框">'+SLOTS.map(s=>`<div class="rc-slot" data-slot="${s.key}"><span class="rc-slot-tag">${s.tag}</span><div class="rc-slot-body"></div><button type="button" class="pill mini rc-slot-clear" data-slot-clear="${s.key}" hidden>移除</button></div>`).join('')+'</div>'+
     '<div class="rc-body"><div class="range-compare-tools"><div class="segment" role="group" aria-label="兩張圖一起顯示的期間" data-rc-ranges>'+RANGES.map(([id,label])=>`<button type="button" data-rc-range="${id}">${label}</button>`).join('')+'</div>'+
     '<div class="segment" role="group" aria-label="快速選取"><button type="button" data-rc-preset="peakToLatest">A 高點至最新</button><button type="button" data-rc-preset="peakToLow">A 高點至低點</button></div></div>'+
@@ -156,17 +156,18 @@ const CompareSeries={
     // The buttons zoom around the selection's end (kept on screen); the wheel zooms around the pointer.
     const at=anchor??(sel&&sel.b>=v.from&&sel.b<=v.to?sel.b:Math.round((v.from+v.to)/2)),ratio=span?(at-v.from)/span:.5;setBoth(clampVp(at-ratio*next,at-ratio*next+next));schedule()}
   charts.addEventListener('wheel',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2)return;e.preventDefault();zoom(hit.dataset.rcPlot,e.deltaY<0?.8:1.25,at(e,hit))},{passive:false});
-  // Dragging pans that chart; a press that does not move stays a click (end point) or part of a double-click (start).
-  charts.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.button>0)return;const key=hit.dataset.rcPlot;pan={key,x:e.clientX,v:{...vp[key]},moved:false,id:e.pointerId,hit}});
+  // A mouse drag boxes a span to zoom into; Shift + drag or a finger pans; a press that does not move stays a click (end point) or part of a double-click (start).
+  charts.addEventListener('pointerdown',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.button>0)return;const key=hit.dataset.rcPlot;pan={key,x:e.clientX,v:{...vp[key]},moved:false,id:e.pointerId,hit,box:e.pointerType!=='touch'&&!e.shiftKey,i:at(e,hit)}});
   charts.addEventListener('pointermove',e=>{const hit=e.target.closest('[data-rc-plot]');
-    if(pan&&e.pointerId===pan.id){const dx=e.clientX-pan.x;if(!pan.moved&&Math.abs(dx)>5){pan.moved=true;try{pan.hit.setPointerCapture(e.pointerId)}catch{}pan.hit.classList.add('panning')}
+    if(pan&&e.pointerId===pan.id){const dx=e.clientX-pan.x;if(!pan.moved&&Math.abs(dx)>5){pan.moved=true;try{pan.hit.setPointerCapture(e.pointerId)}catch{}if(!pan.box)pan.hit.classList.add('panning')}
+      if(pan.moved&&pan.box){const r=pan.hit.getBoundingClientRect(),x=Math.max(0,Math.min(r.width,e.clientX-r.left)),i=at(e,pan.hit);pan.mark||=ChartZoom.band(pan.hit);pan.mark.set(pan.x-r.left,x,0,r.height,view[Math.min(i,pan.i)].date+' 至 '+view[Math.max(i,pan.i)].date);cross(i);return}
       if(pan.moved){const r=pan.hit.getBoundingClientRect(),span=pan.v.to-pan.v.from,shift=Math.round(-dx/Math.max(1,r.width)*span);setBoth(clampVp(pan.v.from+shift,pan.v.to+shift));schedule();return}}
     if(!hit||view.length<2)return;const i=at(e,hit);cross(i);preview(i)});
   charts.addEventListener('pointerleave',()=>{if(picking==null&&!pan)cross(null)});
   charts.addEventListener('dblclick',e=>{const hit=e.target.closest('[data-rc-plot]');if(!hit)return;e.preventDefault();lockStart(at(e,hit));cross(at(e,hit))});
   // A double-tap is detected by hand: two taps within 350 ms and 30 px. While a start is locked, a tap or click
   // to its right fixes the end; one to its left does nothing, since the start stays on the left.
-  const release=e=>{const p=pan;pan=null;if(p){p.hit.classList.remove('panning');if(p.moved)return}
+  const release=e=>{const p=pan;pan=null;if(p){p.mark?.remove();if(p.moved&&p.box&&e.type==='pointerup'&&Math.abs(e.clientX-p.x)>=8){const i=at(e,p.hit);let a=Math.min(i,p.i),b=Math.max(i,p.i);const least=Math.min(MIN_SPAN,view.length-1);if(b-a<least){a=Math.round((a+b-least)/2);b=a+least}setBoth(clampVp(a,b));schedule()}p.hit.classList.remove('panning');if(p.moved)return}
     const hit=e.target.closest('[data-rc-plot]');if(!hit||view.length<2||e.type==='pointercancel')return;const i=at(e,hit);
     if(e.pointerType!=='mouse'){const now=e.timeStamp;if(now-lastTap.t<350&&Math.abs(e.clientX-lastTap.x)<30){lastTap={t:0,x:0};lockStart(i);cross(i);return}lastTap={t:now,x:e.clientX}}
     cross(i);if(picking!=null&&i>picking)commit(i)};

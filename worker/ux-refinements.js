@@ -27,5 +27,5 @@
  // The chart pans and zooms by wheel, drag and pinch; the four step buttons move into the chart settings so the
  // toolbar keeps only the ranges plus 貼合畫面／回到最新區間. They stay available for keyboard users there.
  const zoom=$('chartCard').querySelector('.zoom-controls'),settingsPanel=$('chartIndicatorSettings');
- if(zoom&&settingsPanel){const box=document.createElement('div');box.className='zoom-moved';box.innerHTML='<span class="small">移動與縮放（也可用滑鼠滾輪、拖曳或雙指）</span>';box.append(zoom);settingsPanel.append(box)}
+ if(zoom&&settingsPanel){const box=document.createElement('div');box.className='zoom-moved';box.innerHTML='<span class="small">移動與縮放（也可用滾輪、拖曳框選、Shift＋拖曳或雙指）</span>';box.append(zoom);settingsPanel.append(box)}
 })();

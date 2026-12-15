@@ -264,6 +264,8 @@ function btCharts_(){
     sd:under.addLineSeries({color:'#0e7490',lineWidth:1.8,priceLineVisible:false,priceFormat:{type:'custom',formatter:pc}}),
     dd:under.addLineSeries({color:'#e6a23c',lineWidth:1.2,priceLineVisible:false,priceFormat:{type:'custom',formatter:pc}})};
   under.priceScale('left').applyOptions({visible:false,scaleMargins:{top:0,bottom:0}});
+  const zoom={count:()=>btResult?.series.length||Number($('btEquity').dataset.barCount)||0};
+  ChartZoom.native($('btEquity'),top,zoom);ChartZoom.native($('btUnder'),under,zoom);
   // The two panes share one time axis.
   let syncing=false;for(const [a,b] of [[top,under],[under,top]])a.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(!r||syncing)return;syncing=true;b.timeScale().setVisibleLogicalRange(r);syncing=false});
   // A width change keeps the bar spacing, so a chart first drawn narrow (hidden card, phone, closed panel)

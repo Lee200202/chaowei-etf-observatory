@@ -37,7 +37,7 @@ const ChartReadouts=(()=>{
     // Large charts: the readout overlays the chart's top band, so it is shown only while the crosshair is on the chart.
     clear(){float.hidden=true;header.hidden=true}};
   }
-  function svg({host,plot,dates,x,height,read,group,onInspect,bars=[],mini=false}){
+  function svg({host,plot,dates,x,height,read,group,onInspect,bars=[],mini=false,dateText=d=>d}){
     const panel=hud(host,{mini}),NS='http://www.w3.org/2000/svg',line=document.createElementNS(NS,'line');
     line.setAttribute('class','readout-crosshair');line.setAttribute('y1',0);line.setAttribute('y2',height);line.setAttribute('visibility','hidden');plot.append(line);
     plot.setAttribute('tabindex','0');plot.setAttribute('aria-describedby',panel.header.id);
@@ -45,7 +45,7 @@ const ChartReadouts=(()=>{
     function show(i,source='initial',point){
       index=Math.max(0,Math.min(dates.length-1,i));
       const date=dates[index];if(!date)return;
-      panel.show(date,read(index),point);line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));line.setAttribute('visibility','visible');
+      panel.show(dateText(date),read(index),point);line.setAttribute('x1',x(index));line.setAttribute('x2',x(index));line.setAttribute('visibility','visible');
       for(const bar of previous)bar.classList.remove('readout-active-bar');
       previous=bars[index]||[];for(const bar of previous)bar.classList.add('readout-active-bar');
       if(source!=='initial'&&source!=='sync')onInspect?.(date,source);
@@ -62,8 +62,9 @@ const ChartReadouts=(()=>{
     plot.addEventListener('pointerdown',e=>{start={x:e.clientX,y:e.clientY};horizontal=false;inspect(e,'select')});
     plot.addEventListener('pointermove',e=>{
       if(e.pointerType==='touch'&&!start)return;
-      if(start&&Math.abs(e.clientX-start.x)>8&&Math.abs(e.clientX-start.x)>Math.abs(e.clientY-start.y)){
-        horizontal=true;plot.setPointerCapture(e.pointerId);
+      if(e.pointerType==='mouse'&&!e.buttons)start=null;
+      if(start&&(mini||e.pointerType!=='mouse')&&Math.abs(e.clientX-start.x)>8&&Math.abs(e.clientX-start.x)>Math.abs(e.clientY-start.y)){
+        horizontal=true;try{plot.setPointerCapture(e.pointerId)}catch{}
         const card=host.closest('.matrix-card,.factor');if(card)card.dataset.scrubUntil=String(Date.now()+600);
       }
       if(e.pointerType==='touch'&&start&&!horizontal&&Math.abs(e.clientY-start.y)>8)return;

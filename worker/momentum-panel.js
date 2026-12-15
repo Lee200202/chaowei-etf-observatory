@@ -40,8 +40,10 @@ function momentumRender(){
   const y=value=>109-(value-minimum)/span*96;
   const points=series=>series.map((value,i)=>(5+i*470/60).toFixed(1)+','+y(value).toFixed(1)).join(' ');
   const trend=document.createElement('div');trend.className='momentum-trend';trend.innerHTML=`<div class="momentum-legend"><span></span><span> 加權指數</span><small>61 個共同交易日 · 起點＝100</small></div><svg data-tide-plot viewBox="0 0 480 120" preserveAspectRatio="none" role="img"><line x1="0" y1="60" x2="480" y2="60" stroke="currentColor" opacity=".12"/><g data-tide-base="109"><polyline points="${points(marketSeries)}" fill="none" stroke="#8b98a8" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline points="${points(etfSeries)}" fill="none" stroke="#c9413b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>${tideTail(475,y(etfSeries.at(-1)),'#c9413b')}</g></svg>`;
+  // Same readouts and zoom as every other history chart.
+  const replay=chipChart({title:selected+' 與加權指數',unit:'起點＝100',width:Math.max(280,momentumBody.clientWidth||600),dates:recent.map(b=>b.date),kind:'area',series:[{name:selected,color:'#c9413b',data:etfSeries},{name:'加權指數',color:'#8b98a8',data:marketSeries}],format:v=>fmt(v,2)});
   trend.querySelector('span').textContent=' '+selected;trend.querySelector('svg').setAttribute('aria-label',`${selected} 與加權指數近 60 日相對走勢`);
-  momentumBody.append(trend);
+  trend.querySelector('svg').replaceWith(replay);trend.querySelector('.momentum-legend').remove();momentumBody.append(trend);
   const vol=document.createElement('p');vol.className='small';vol.textContent=volRatio==null?'20 日量能比：分割前後張數口徑不同，暫不比較。':`20 日量能比 ${fmt(volRatio,2)} 倍（近 20 日成交股數 ÷ 前 20 日）。`;
   momentumBody.append(vol);
   const caveat=document.createElement('p');caveat.className='small';caveat.textContent='四項條件：ETF 近 20／60 日上漲，且兩段報酬各高於大盤。相對報酬＝ETF 分割還原價漲跌％ − 加權價指數漲跌％。除息期間價格可能失真；這是歷史描述，不是交易訊號，也未納入水位分數。';
