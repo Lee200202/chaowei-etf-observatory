@@ -18,7 +18,9 @@ assert.equal(shouldRetryInfrastructure({...failure,run_attempt:2},true),false,'r
 assert.equal(shouldRetryInfrastructure(failure,false),false,'source/build failures are not retried');
 assert.equal(shouldRetryInfrastructure({...failure,head_branch:'untrusted'},true),false);
 assert.equal(publicationState('2026-11-25','2026-11-26',new Date('2026-11-26T10:52:00Z')),'awaiting-evening-publish');
-assert.equal(publicationState('2026-11-25','2026-11-26',new Date('2026-11-26T14:01:00Z')),'stale','late publisher still alerts');
+assert.equal(publicationState('2026-11-25','2026-11-26',new Date('2026-11-26T14:01:00Z')),'awaiting-evening-publish','the 01:30 and 07:30 gates still follow');
+assert.equal(publicationState('2026-11-25','2026-11-26',new Date('2026-11-27T00:29:00Z')),'awaiting-evening-publish');
+assert.equal(publicationState('2026-11-25','2026-11-26',new Date('2026-11-27T00:30:00Z')),'stale','08:30 the next morning still alerts');
 assert.equal(publicationState('2026-11-24','2026-11-26',new Date('2026-11-26T10:52:00Z')),'stale','older gaps never get grace');
 assert.equal(publicationState('2026-11-26','2026-11-26'),'current');
 assert.equal(publicationState(null,'2026-11-26'),'missing');

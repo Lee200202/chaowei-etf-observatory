@@ -156,3 +156,4 @@ body.editorial-site #top .etf-quick-switch button[aria-pressed="true"]{backgroun
 .ind-grid fieldset.custom-ma-settings>output{flex-basis:100%}
 @media(max-width:759px){.ind-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-grid fieldset:has(#chartType){grid-column:1/-1}}
 @media(max-width:519px){.ind-grid{grid-template-columns:minmax(0,1fr)}.ind-grid fieldset:nth-child(n){grid-column:auto}}
+@media(max-width:519px){.editorial-site #top .chip-range{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%}.editorial-site #top .chip-range button{min-width:0;padding-inline:2px;justify-content:center;text-align:center;white-space:nowrap}}

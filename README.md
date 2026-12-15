@@ -46,6 +46,8 @@
 
 工作流程於臺北時間週一至週五 18:30 依序更新 ETF 名錄、證交所歷史日 K 與大盤、央行快照與期交所 BRF 近月結算價，提交後部署 `docs/`。快照過期逾 14 天時停止該因子計分。
 
+每日資料另有三關檢查（`nightly-update.yml`，臺北時間 22:00、01:30、07:30）：逐項比對證交所最新交易日，已齊全就略過；缺的才抓，每關最多三次、間隔十分鐘；早上仍缺才以失敗通知。由 Apps Script 的 `startNightlyUpdate` 準時啟動（擁有者把 GitHub 權杖存入指令碼屬性 `GITHUB_ACTIONS_TOKEN` 後執行一次 `setupNightlyUpdate`），GitHub 自己的排程為備援。歷史檔只新增、不裁切；較早的逐檔法人籌碼由 `backfill-chips.yml` 回補。
+
 ## Apps Script
 
 `npm run build:gas` 產生 `gas/`。Apps Script 版與 Pages 共用同一份前端；網頁在瀏覽器直接讀 GitHub Pages 的快照（CORS 開放），讀不到時才由 `readSnapshot` 代讀（只允許名錄、總經與歷史檔路徑）。更新流程：`clasp push --force` → `clasp create-version "說明"` → `clasp update-deployment <id> -V <版號> -d "說明"`。`npm run test:gas` 檢查代讀、路徑限制與快取。

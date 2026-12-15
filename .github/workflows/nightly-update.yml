@@ -1,0 +1,118 @@
+name: Nightly data gates
+# 22:00, 01:30 and 07:30 Taipei. Google Apps Script (gas-src/NightlyTrigger.gs) starts these on time;
+# the cron lines are the fallback, because GitHub has started scheduled runs many hours late.
+# Data that is already complete ends the run after the first job. Only the morning gate raises an alert.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '5 14 * * *'
+    - cron: '35 17 * * *'
+    - cron: '35 23 * * *'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: check
+        run: node scripts/nightly-update.mjs --check
+  update:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Its own queue: waiting for a late source must not block the other publishers.
+    concurrency:
+      group: nightly-data
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.save.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/test-nightly.mjs
+      - name: Fetch only the missing items
+        run: node scripts/nightly-update.mjs
+      - id: save
+        name: Validate, build and save
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            npm run history:validate
+            npm run build:pages
+            git add pages-data docs worker/etf-catalog.json
+            if git diff --cached --quiet; then echo 'changed=false' >> "$GITHUB_OUTPUT"; exit 0; fi
+            git commit -q -m 'Nightly data: add the latest trading day'
+            if git pull --rebase origin main && git push origin HEAD:main; then echo 'changed=true' >> "$GITHUB_OUTPUT"; exit 0; fi
+            # Another job saved the same file first: take its version, then add only what is still missing.
+            git rebase --abort || true
+            git fetch origin main && git reset --hard origin/main
+            node scripts/nightly-update.mjs --once
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-${{ github.run_id }}
+          path: action-health/
+          if-no-files-found: ignore
+          retention-days: 30
+  publish:
+    needs: [check, update]
+    if: needs.update.outputs.changed == 'true' || needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
+    steps:
+      # Lock first, then fetch main: never publish an older checkout over a newer release.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+  verify:
+    needs: [check, update, publish]
+    if: always() && needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/nightly-update.mjs --verify

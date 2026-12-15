@@ -66,7 +66,8 @@ chipCard.className='chip-card card member-only';chipCard.id='chipCard';
 chipCard.innerHTML='<div class="card-heading"><div><h3>ETF 法人與融資</h3><p class="small">證交所盤後資料 · ETF 本身</p></div><label class="chip-date">資料日<select id="chipDate" aria-label="法人籌碼日期"></select></label></div><div id="chipContents" class="chip-contents"><p class="small">讀取法人資料中…</p></div><p class="small chip-source">買賣超是當日交易，並非持有庫存；融資是餘額，不能直接視為買賣訊號。<a href="https://www.twse.com.tw/zh/trading/foreign/t86.html" target="_blank" rel="noopener">法人來源</a> · <a href="https://www.twse.com.tw/zh/trading/margin/mi-margn.html" target="_blank" rel="noopener">融資來源</a></p>';
 $('chartCard').after(chipCard);
 chipCard.insertAdjacentHTML('afterbegin','<div class="member-lock"><div class="member-lock-box"><span class="member-badge">會員專屬</span><h4>查看 ETF 法人籌碼</h4><p>登入後看外陸資持有單位與三大法人每日買賣超。</p><button class="action" type="button" data-open-account>用 Google 登入解鎖</button></div></div>');
-let chipCode='',chipRows=[],chipGeneration=0;
+let chipCode='',chipRows=[],chipGeneration=0,chipSplits='';
+const splitKey=()=>JSON.stringify(historyMeta?.adjustments||[]);
 const sharesToLots=n=>Number.isFinite(n)?`${fmt(n/1000,1)} 張`:'—';
 function chipObservation(rows,date){const row=rows.find(r=>r[0]===date);return row?{date:row[0],row,values:row.slice(1,5).map(v=>Number.isFinite(v)?v/1000:null)}:null}
 function chipReading(date,preview=false){
@@ -100,21 +101,24 @@ function renderChip(){
   const prior=chipRows.filter(x=>x[0]<=day).slice(-20),sum=prior.reduce((n,x)=>n+x[1],0);
   const foot=document.createElement('p');foot.className='small chip-cumulative';foot.textContent=`近 ${prior.length} 個已取得交易日：外陸資累計買賣超 ${(sum>0?'+':'')+sharesToLots(sum)}。投信、政府持有多少單位未由此報表提供。`;
   node.append(foot);
-  const range=[20,60,120].includes(settings.chipRange)?settings.chipRange:60,history=chipRows.filter(x=>x[0]<=day).slice(-range);
+  // 0 = every saved day, drawn by month so ten years stay readable.
+  const range=[20,60,120,240,0].includes(settings.chipRange)?settings.chipRange:60,monthly=range===0;
+  chipSplits=splitKey();
+  const history=ChipHistory.series(chipRows.filter(x=>x[0]<=day),{range,adjustments:historyMeta?.adjustments});
   const seg=document.createElement('div');seg.className='segment chip-range';seg.setAttribute('aria-label','趨勢期間');
-  seg.innerHTML=[20,60,120].map(n=>`<button type="button" data-range="${n}" class="${n===range?'active':''}" aria-pressed="${n===range}">${n} 日</button>`).join('');
+  seg.innerHTML=[[20,'20 日'],[60,'60 日'],[120,'120 日'],[240,'1 年'],[0,'全部']].map(([n,text])=>`<button type="button" data-range="${n}" class="${n===range?'active':''}" aria-pressed="${n===range}">${text}</button>`).join('');
   seg.addEventListener('click',e=>{const b=e.target.closest('[data-range]');if(!b)return;settings.chipRange=Number(b.dataset.range);save();renderChip()});
   node.append(seg);
   const width=Math.max(280,Math.round(node.clientWidth||600));
   // 三大法人: stacked bars per day (buying above zero, selling below), the day's total as a line.
   const lots=v=>Number.isFinite(v)?v/1000:null;
-  node.append(chipChart({title:'三大法人每日買賣超',unit:'張',width,dates:history.map(r=>r[0]),kind:'stack',
+  node.append(chipChart({title:monthly?'三大法人每月買賣超':'三大法人每日買賣超',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'stack',
     series:[{name:'外陸資',color:'#d74640',data:history.map(r=>lots(r[1]))},{name:'投信',color:'#18a49b',data:history.map(r=>lots(r[2]))},{name:'自營商',color:'#e3a052',data:history.map(r=>lots(r[3]))}],
-    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',onInspect:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)}));
+    line:{name:'合計',color:'var(--ink)',data:history.map(r=>lots(r[4]))},domain:'flow',format:v=>fmt(v,1)+' 張',onInspect:monthly?undefined:(d,source)=>chipReading(source==='restore'?day:d,source!=='restore'&&d!==day)}));
   // 融資: balance as an area, the ETF close (split-adjusted) as a dashed line on its own right-hand scale.
   const closeBy=new Map(bars.map(b=>[b.date,b.close])),margin=history.map(r=>Number.isFinite(r[7])?r[7]:null);
   const firstM=margin.find(Number.isFinite),lastM=[...margin].reverse().find(Number.isFinite);
-  node.append(chipChart({title:'融資餘額趨勢',unit:'張',width,dates:history.map(r=>r[0]),kind:'area',
+  node.append(chipChart({title:'融資餘額趨勢',unit:'張',width,periodLabel:monthly?'個月':'個交易日',dates:history.map(r=>r[0]),kind:'area',
     series:[{name:'融資餘額',color:'#0e7490',data:margin}],right:{name:`${selected} 收盤`,color:'#9aa5ab',data:history.map(r=>closeBy.get(r[0])??null)},
     note:Number.isFinite(firstM)&&Number.isFinite(lastM)?`區間變化 ${lastM>=firstM?'+':''}${fmt(lastM-firstM,0)} 張（${firstM?(lastM>=firstM?'+':'')+fmt((lastM/firstM-1)*100,1)+'%':'—'}）`:''}));
   const m=document.createElement('p');m.className='small chip-daily-margin';m.textContent=`${day} 融資餘額 ${Number.isFinite(row[7])?fmt(row[7],0)+' 張':'暫無資料'} · 融券餘額 ${Number.isFinite(row[8])?fmt(row[8],0)+' 張':'暫無資料'}`;node.append(m);
@@ -168,7 +172,7 @@ function chipChart({title,unit,width,dates,kind,series,line,right,note,bands=[],
   for(const i of starts)el('line',{x1:x(i),x2:x(i),y1:H-B,y2:H-B+4,stroke:'var(--muted)',opacity:.5});
   labelled.forEach((i,k)=>{if(k%stride)return;
     const m=Number(dates[i].slice(5,7)),t=el('text',{x:x(i),y:H-6,'text-anchor':i===0?'start':'middle',class:'chip-axis'});
-    t.textContent=!shown||m===1?dates[i].slice(0,4)+'/'+m:m+'月';shown++});
+    t.textContent=!shown||m===1||stride>5?dates[i].slice(0,4)+'/'+m:m+'月';shown++});
   const guide=el('line',{x1:0,x2:0,y1:T,y2:H-B,stroke:'var(--muted)','stroke-width':1,opacity:0});
   wrap.append(svg);
   if(!domain){
@@ -201,7 +205,9 @@ async function loadChips(code){
 }
 $('chipDate').addEventListener('change',()=>renderChip());
 const researchLoadBars=loadBars;
-loadBars=function(...args){if(selected!==chipCode)window.chaoweiWaveMarkers=[];if(isMember&&(selected!==chipCode||!chipRows.length))loadChips(selected);return researchLoadBars(...args)};
+loadBars=function(...args){if(selected!==chipCode)window.chaoweiWaveMarkers=[];if(isMember&&(selected!==chipCode||!chipRows.length))loadChips(selected);const loaded=researchLoadBars(...args);
+  // Splits arrive with the price history, which may finish after the chips: redraw only then.
+  Promise.resolve(loaded).then(()=>{if(chipRows.length&&chipCode===selected&&chipSplits!==splitKey())renderChip()},()=>{});return loaded};
 window.chaoweiResearchMemberChanged=signedIn=>{if(signedIn)loadChips(selected);else{chipRows=[];chipCode='';pinMode=false;pinModeButton.setAttribute('aria-pressed','false')}};
 
 // Price crosshair previews the exact daily chip row; historical dates without data stay missing.

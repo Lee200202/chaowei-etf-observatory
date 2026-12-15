@@ -49,6 +49,7 @@ for(const date of dates){
   if(lots){have.set(date,lots);added++}
   if(added&&added%50===0)console.log(`… ${date} (${added} days added)`);
 }
-const days=[...have.entries()].sort((a,b)=>a[0].localeCompare(b[0])).slice(-keep);
+// --days only limits how far back missing days are looked for; saved days are never dropped.
+const days=[...have.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
 await writeFile(out,JSON.stringify({source:'TWSE MI_5MINS 每5秒委託成交統計（累積成交數量，張）',marks:MARKS,first:days[0]?.[0]||null,latest:days.at(-1)?.[0]||null,days})+'\n');
 console.log(`Intraday profile: ${added} days added; ${days.length} days ${days[0]?.[0]}–${days.at(-1)?.[0]}.`);

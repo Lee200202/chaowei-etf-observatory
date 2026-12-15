@@ -15,7 +15,7 @@ function comparePublished(key,upstream,label){
   const state=publicationState(published[key],upstream,now);
   if(state==='current')return;
   const message=key+' 落後 '+label+' 已公布資料：'+published[key]+' < '+upstream;
-  if(state==='awaiting-evening-publish')report.pending.push(message+'；等待晚間發布，22:00後仍落後才判定逾時');
+  if(state==='awaiting-evening-publish')report.pending.push(message+'；等待 22:00、01:30、07:30 三關更新，翌晨 08:30 後仍落後才判定逾時');
   else report.errors.push(message);
 }
 await Promise.all(files.map(async file=>{

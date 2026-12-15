@@ -83,7 +83,7 @@ async function seriesFor(code,name){
 }
 let fetched=0,tradingDays=0,latest=meta.latest||null;
 for(let t=Date.parse(from+'T00:00:00Z');t<=Date.parse(taipeiToday+'T00:00:00Z');t+=86400000){
-  const day=new Date(t);if(day.getUTCDay()===0||day.getUTCDay()===6)continue;
+  const day=new Date(t);if(day.getUTCDay()===0)continue; // a Saturday can be a make-up session
   const date=iso(day),{rows}=await etfDay(date);fetched++;
   if(!rows)continue;tradingDays++;latest=!latest||date>latest?date:latest;
   for(const [code,[o,h,l,c,v,,chg,name]] of Object.entries(rows)){

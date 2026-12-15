@@ -28,7 +28,10 @@ assert.equal(checkTaiwanQuotes({...active,quote:{...active.quote,time:'2026-11-2
 assert.equal(checkTaiwanQuotes({...active,quote:{...active.quote,time:null}}).errors.length,1);
 assert.equal(checkTaiwanQuotes({...active,quote:{...active.quote,time:'2026-11-27T10:02:00+08:00'}}).errors.length,1,'future time fails');
 assert.equal(checkTaiwanQuotes({...base,now:at('08:00'),published:{}}).errors.length,2,'closed does not exempt missing closes');
-assert.equal(checkTaiwanQuotes({...base,now:at('08:00'),published:{'history/market':'2026-11-25','history/0050':'2026-11-25'}}).errors.length,2,'closed does not exempt lagging closes');
+const lagging={...base,published:{'history/market':'2026-11-25','history/0050':'2026-11-25'}};
+assert.equal(checkTaiwanQuotes({...lagging,now:at('08:29')}).errors.length,0,'the 07:30 gate may still be filling yesterday');
+assert.equal(checkTaiwanQuotes({...lagging,now:at('08:30')}).errors.length,2,'closed does not exempt lagging closes after the last gate');
+assert.equal(checkTaiwanQuotes({...lagging,now:at('08:00'),published:{'history/market':'2026-11-24','history/0050':'2026-11-24'}}).errors.length,2,'an older gap gets no grace');
 assert.match(checkTaiwanQuotes({...base,now:at('08:00'),quote:{available:false,reason:'行情金鑰尚未設定'}}).errors[0],/設定異常/);
 assert.throws(()=>taiwanSession(at('08:00'),null),/缺少/,'calendar failure cannot silently skip live checks');
 assert.equal(taiwanSession(new Date('2026-11-28T10:00:00+08:00'),calendar).phase,'holiday');

@@ -20,7 +20,7 @@ const box={console,SpreadsheetApp:{flush:()=>{}},stamp_:()=>'2026-12-01 07:15:00
   LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})},
   CacheService:{getScriptCache:()=>({remove:()=>{}})},store_:()=>({}),storeTab_:()=>({}),storeTail_:()=>current,storeLog_:()=>{}};
 vm.createContext(box);vm.runInContext(fs.readFileSync('gas-src/BankHistory.gs','utf8'),box);
-box.taipeiDate_=()=>'2026-12-01';box.storeTab_=(ss,key)=>({key});
+let hour=7;box.taipeiNow_=()=>({getUTCHours:()=>hour});box.taipeiDate_=()=>'2026-12-01';box.storeTab_=(ss,key)=>({key});
 box.storeTail_=sh=>sh.key==='market'?[['2026-11-27',1,1,39308.1]]:current;
 box.readSnapshot=()=>({rows:[['2026-11-30',1,1,41119.6]]});
 assert.equal(box.bankExpectedDate_(),'2026-11-30','month boundary uses the newest confirmed close from either independent store');
@@ -36,4 +36,6 @@ assert.equal(box.recoverBankHistory().skipped,'此缺日已補抓一次');assert
 props.delete('BANK_RECOVERY_TARGET');box.bankMerge_=()=>{fetches++;throw Error('HTTP 503')};
 assert.throws(()=>box.recoverBankHistory(),/503/);
 assert.equal(box.recoverBankHistory().skipped,'此缺日已補抓一次');assert.equal(fetches,3,'failed recovery also runs only once per target');
+hour=1;assert.throws(()=>box.recoverBankHistory(),/503/,'the 01:30 gate has its own single attempt');assert.equal(fetches,4);
+assert.equal(box.recoverBankHistory().skipped,'此缺日已補抓一次');assert.equal(fetches,4);
 console.log('PASS bank recovery: observed stale-on-both-sides failure, corrected same-date values, publication deadline, conditional once-per-target recovery, tonight attempt preserved.');

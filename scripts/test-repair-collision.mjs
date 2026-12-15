@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {publicationGaps,publisherState,repairFiles,waitForPublication,githubPublishers} from './publication-wait.mjs';
 import {marginPublicationState} from './margin-health.mjs';
-import {browserSeries,BROWSER_DAYS} from './browser-series.mjs';
+import {browserSeries} from './browser-series.mjs';
 
 const f=JSON.parse(fs.readFileSync('scripts/fixtures/market-health/repair-collision-49346891986.json','utf8'));
 const repository='Lee200202/chaowei-etf-observatory',context={repository,selfRunId:49346891986};
@@ -49,19 +49,19 @@ assert.equal(r.checks,3);assert.ok(r.time<900000);
 r=await replay(()=>{throw Error('no recheck')},[states[0]]);
 assert.equal(r.audit.reason,'publisher-failed-or-stopped','a real failure is never excused');
 
-// 3. Margin: 15:54 waits; after 22:00, on the next day, or with an older gap it alerts.
+// 3. Margin: 15:54 waits for the nightly gates; after 08:30 the next morning, or with an older gap, it alerts.
 const days=['2026-12-11','2026-12-14','2026-12-15'],at=s=>new Date(s+'+08:00');
 assert.equal(marginPublicationState('2026-12-14',days,new Date('2026-12-15T07:54:55Z')),'awaiting-evening-publish');
 assert.equal(marginPublicationState('2026-12-14',days,at('2026-12-15T21:59:00')),'awaiting-evening-publish');
-assert.equal(marginPublicationState('2026-12-14',days,at('2026-12-15T22:00:00')),'stale');
-assert.equal(marginPublicationState('2026-12-14',days,at('2026-12-16T00:10:00')),'stale');
+assert.equal(marginPublicationState('2026-12-14',days,at('2026-12-16T08:29:00')),'awaiting-evening-publish');
+assert.equal(marginPublicationState('2026-12-14',days,at('2026-12-16T08:30:00')),'stale');
 assert.equal(marginPublicationState('2026-12-11',days,at('2026-12-15T15:54:00')),'stale','an older gap gets no grace');
 assert.equal(marginPublicationState(null,days,at('2026-12-15T15:54:00')),'stale');
 assert.equal(marginPublicationState('2026-12-15',days,at('2026-12-15T23:00:00')),'current');
 
 // 4. Both writers of docs/data/fx.json produce the same bytes.
-const full={days:Array.from({length:BROWSER_DAYS+5},(_,i)=>({date:String(i),value:i})),latest:'x',source:'s',unit:'u'};
-assert.equal(JSON.parse(browserSeries(full)).days.length,BROWSER_DAYS);assert.equal(full.days.length,BROWSER_DAYS+5);
+const full={days:Array.from({length:9000},(_,i)=>({date:String(i),value:i})),latest:'x',source:'s',unit:'u'};
+assert.equal(JSON.parse(browserSeries(full)).days.length,9000,'the website carries the whole history');
 const source=name=>fs.readFileSync('scripts/'+name,'utf8');
 for(const name of ['build-pages.mjs','update-macro-snapshots.mjs'])assert.match(source(name),/browserSeries\(/,name+' must use the shared format');
-console.log('PASS repair collision: one deploy for all gaps, displaced publish rechecked, real failures and stale data still alert, margin waits until 22:00, one fx.json format.');
+console.log('PASS repair collision: one deploy for all gaps, displaced publish rechecked, real failures and stale data still alert, margin waits for the nightly gates, one fx.json format.');

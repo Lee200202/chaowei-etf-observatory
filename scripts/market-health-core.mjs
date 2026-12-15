@@ -26,12 +26,15 @@ export async function publicJson(url, {retryDelay=15000,attempts=3}={}) {
     return response.json();
   }
 }
-// Daily publication is asynchronous. Only today's new official close can wait for
-// the evening publisher; an older gap must still alert immediately.
+// The nightly gates look at 22:00, 01:30 and 07:30 Taipei, so the newest day may be missing until 08:30 the
+// next morning. An older gap must still alert immediately.
+export const MORNING_DEADLINE='08:30';
+export function withinNightlyGates(date,now=new Date()){
+  const at=new Date(+now+8*3600000).toISOString(),yesterday=new Date(+now+8*3600000-86400000).toISOString().slice(0,10);
+  return date===at.slice(0,10)||date===yesterday&&at.slice(11,16)<MORNING_DEADLINE;
+}
 export function publicationState(published, upstream, now=new Date()) {
   if(!published||!upstream)return 'missing';
   if(published>=upstream)return 'current';
-  const today=now.toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
-  const hm=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Taipei',hour12:false}).slice(0,5);
-  return upstream===today&&businessAge(published,now)<=1&&hm<'22:00'?'awaiting-evening-publish':'stale';
+  return withinNightlyGates(upstream,now)&&businessAge(published,new Date(upstream+'T04:00:00Z'))<=1?'awaiting-evening-publish':'stale';
 }

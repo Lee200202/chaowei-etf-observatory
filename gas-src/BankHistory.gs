@@ -61,7 +61,7 @@ function bankRecordResult_(result,expected){
   return out;
 }
 
-// One recovery per missing target date, no repeated polling and no second crawl when already current.
+// One recovery per missing date and gate (night, morning); no repeated polling, no crawl when already current.
 function recoverBankHistory(){
   const lock=LockService.getScriptLock();if(!lock.tryLock(5000))throw Error('官股補抓未取得鎖');
   const props=storeProps_();
@@ -69,8 +69,9 @@ function recoverBankHistory(){
     const expected=bankExpectedDate_(),ss=store_();if(!ss)throw Error('潮位資料庫尚未建立');
     const rows=storeTail_(storeTab_(ss,'bank'),2700),latest=rows.map(r=>String(r[0])).sort().pop();
     if(latest>=expected)return{ok:true,skipped:'官股已完整',expected};
-    if(props.getProperty('BANK_RECOVERY_TARGET')===expected)return{ok:false,skipped:'此缺日已補抓一次',expected};
-    props.setProperty('BANK_RECOVERY_TARGET',expected);
+    const target=expected+(taipeiNow_().getUTCHours()<5?'|night':'|morning');
+    if(props.getProperty('BANK_RECOVERY_TARGET')===target)return{ok:false,skipped:'此缺日已補抓一次',expected};
+    props.setProperty('BANK_RECOVERY_TARGET',target);
     const result=bankRecordResult_(bankMerge_(ss),expected);
     storeLog_(ss,'recoverBankHistory',JSON.stringify(result));return result;
   }catch(err){

@@ -16,4 +16,5 @@ await import('./test-bank-recovery.mjs');
 await import('./test-closing-recovery.mjs');
 await import('./test-publication-wait.mjs');
 await import('./test-repair-collision.mjs');
+await import('./test-nightly.mjs');
 console.log('Pipeline JavaScript / Apps Script syntax passed');

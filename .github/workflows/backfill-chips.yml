@@ -1,0 +1,46 @@
+name: Backfill ETF chip history
+# Started by hand. Fetches older days for up to 150 minutes, saves them, then starts the next batch until
+# everything back to 2016-10 is there. Once complete it has nothing to do.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: chip-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: fetch
+        run: node scripts/backfill-chips.mjs fetch --minutes 150
+      - name: Merge into the newest main and save
+        if: steps.fetch.outputs.done != '0'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main && git reset --hard origin/main
+            node scripts/backfill-chips.mjs apply
+            git add pages-data/chips
+            git commit -q -m 'Backfill older ETF institutional trading days'
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+      - name: Start the next batch, or publish when complete
+        if: steps.fetch.outputs.done != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEFT: ${{ steps.fetch.outputs.left }}
+        run: |
+          if [ "$LEFT" -gt 0 ]; then gh workflow run backfill-chips.yml --ref main; else gh workflow run deploy-pages.yml --ref main; fi

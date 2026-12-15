@@ -25,7 +25,25 @@ concurrency:
 jobs:
   # Build and upload in one job, deploy in another: deploy-pages looks the artifact up through the API, and a lookup
   # in the same job right after the upload can miss it ("No artifacts named github-pages were found").
+  # A (often hours late) scheduled run has nothing to do when the nightly gates already saved everything.
+  gate:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: check
+        run: node scripts/nightly-update.mjs --check
   build:
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.gate.result == 'failure' || needs.gate.outputs.needed == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -141,6 +159,7 @@ jobs:
 
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:

@@ -2,6 +2,7 @@
 // The parsers live in gas-src/TaifexSentiment.gs so the evening snapshot and the Apps Script live bundle read the
 // CSVs identically. Normal runs re-read the last month; `--backfill` fills history (PCR since 2012; the institutional
 // file is only served for the last three years, so the retail ratio starts there).
+import{browserSeries}from'./browser-series.mjs';
 import{readFile,writeFile}from'node:fs/promises';import vm from'node:vm';
 const root=new URL('../',import.meta.url);
 const box={};vm.createContext(box);vm.runInContext(await readFile(new URL('gas-src/TaifexSentiment.gs',root),'utf8'),box);
@@ -57,4 +58,4 @@ await writeFile(new URL(retailFile,root),JSON.stringify({source:'臺灣期貨交
 console.log(`TAIFEX retail ratio: ${retail.length} days, ${retail[0][0]} through ${retail.at(-1)[0]}, ${box.taifexRetailRatio_(retail.at(-1)).toFixed(2)}%`);
 const age=(today-Date.parse(pcr.at(-1)[0]+'T00:00:00Z'))/86400000;if(age>7)throw Error('期交所 PCR 超過一週未更新：'+pcr.at(-1)[0]);
 // The browser copies (same 2,700-day tail as build-pages) so a data-only workflow can publish without a full build.
-for(const file of ['options-pcr.json','retail-ratio.json']){const d=JSON.parse(await readFile(new URL('pages-data/'+file,root),'utf8'));d.days=d.days.slice(-2700);await writeFile(new URL('docs/data/'+file,root),JSON.stringify(d)+'\n')}
+for(const file of ['options-pcr.json','retail-ratio.json']){const d=JSON.parse(await readFile(new URL('pages-data/'+file,root),'utf8'));await writeFile(new URL('docs/data/'+file,root),browserSeries(d))}
