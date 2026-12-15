@@ -6,7 +6,8 @@ const [page,css,client,enhancements,dataLayer,quoteLayer,identityLayer,liveLayer
 const GAS_URL='https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec';
 const cloudSync=await read('pages-src/cloud-sync.js');
 const snapshotCache=await read('pages-src/snapshot-cache.js');
-const shim=`${snapshotCache}\n${cloudSync}\n${dataLayer}\n${quoteLayer}\n${identityLayer}\n${liveLayer}\nwindow.CHAOWEI_AI_ENDPOINT='${GAS_URL}';window.CHAOWEI_STATIC=true;installChaoweiSnapshotCache();installChaoweiApi('./');installChaoweiQuote('${GAS_URL}');installChaoweiIdentity('pages');installChaoweiLive('${GAS_URL}');\n`;
+const bridgeLayer=await read('pages-src/bridge-layer.js');
+const shim=`${snapshotCache}\n${cloudSync}\n${dataLayer}\n${bridgeLayer}\n${quoteLayer}\n${identityLayer}\n${liveLayer}\nwindow.CHAOWEI_AI_ENDPOINT='${GAS_URL}';window.CHAOWEI_STATIC=true;installChaoweiSnapshotCache();installChaoweiApi('./');installChaoweiQuote('${GAS_URL}');installChaoweiIdentity('pages');installChaoweiLive('${GAS_URL}');\n`;
 const html=page.replace('__CSS__',()=>css).replace('__JS__',()=>shim+client.replace('__ENHANCEMENTS__',()=>enhancements));
 await mkdir(new URL('docs/data/history/',root),{recursive:true});
 await writeFile(new URL('docs/index.html',root),html);

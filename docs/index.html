@@ -1477,6 +1477,41 @@ function installChaoweiApi(base,serverFallback){
   window.fetch=(input,options)=>{const url=new URL(input,location.href);if(!url.pathname.startsWith('/api/'))return nativeFetch(input,options);return api(url.pathname,url.searchParams).then(response).catch(e=>response({error:e.message}))};
 }
 
+// One way to read JSON from the public Apps Script deployment.
+// A browser signed in to several Google accounts gets its script request rewritten to /u/N/ and answered with 404.
+// The same address read without cookies is not rewritten, so a failed request is repeated that way and the page
+// remembers which way worked.
+let chaoweiAnonymousFirst=false;
+function chaoweiBridge(appsScriptUrl,{api,code,prefix,timeout=20000,label='Apps Script'}){
+  const address=callback=>{const u=new URL(appsScriptUrl);u.searchParams.set('api',api);if(code)u.searchParams.set('code',code);if(callback)u.searchParams.set('callback',callback);return u.toString()};
+  const stop=Date.now()+timeout,late=()=>Object.assign(Error(label+'逾時'),{late:true});
+  const viaScript=()=>new Promise((resolve,reject)=>{
+    const callback=prefix+Date.now().toString(36)+Math.random().toString(36).slice(2,10).padEnd(8,'0'),script=document.createElement('script');let done=false;
+    const clean=()=>{delete window[callback];script.remove()};
+    const finish=(error,data)=>{
+      if(done)return;done=true;clearTimeout(timer);
+      // A timed-out request can still run later: keep a harmless callback until it has loaded.
+      if(error?.late){window[callback]=clean;script.onload=clean}else clean();
+      error?reject(error):resolve(data);
+    };
+    window[callback]=data=>finish(null,data);
+    script.onerror=()=>done?clean():finish(Error(label+'連線失敗'));
+    const timer=setTimeout(()=>finish(late()),Math.max(0,stop-Date.now()));
+    script.src=address(callback);document.head.append(script);
+  });
+  const viaAnonymous=async()=>{
+    const control=new AbortController(),timer=setTimeout(()=>control.abort(),Math.max(0,stop-Date.now()));
+    try{const r=await fetch(address(),{credentials:'omit',signal:control.signal});if(!r.ok)throw Error();return await r.json()}
+    catch{throw control.signal.aborted?late():Error(label+'連線失敗')}
+    finally{clearTimeout(timer)}
+  };
+  const anonymous=chaoweiAnonymousFirst,[first,second]=anonymous?[viaAnonymous,viaScript]:[viaScript,viaAnonymous];
+  return first().catch(error=>{
+    if(error.late)throw error;
+    return second().then(data=>{chaoweiAnonymousFirst=!anonymous;return data});
+  });
+}
+
 // Read-only quote bridge. The Fugle key stays in Apps Script Script Properties.
 function installChaoweiQuote(appsScriptUrl){
   const memo=new Map(),pending=new Map();
@@ -1486,25 +1521,7 @@ function installChaoweiQuote(appsScriptUrl){
       google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getQuote(code));
     window.CHAOWEI_QUOTE=cached(window.CHAOWEI_QUOTE);return;
   }
-  let sequence=0;
-  window.CHAOWEI_QUOTE=code=>new Promise((resolve,reject)=>{
-    const callback=`__cwq_${Date.now().toString(36)}${(++sequence).toString(36).padStart(8,'0')}`;
-    const script=document.createElement('script');
-    const url=new URL(appsScriptUrl);
-    url.searchParams.set('api','quote');url.searchParams.set('code',code);url.searchParams.set('callback',callback);
-    let done=false;
-    const finish=(error,data,timedOut=false)=>{
-      if(done)return;done=true;clearTimeout(timer);
-      if(timedOut){window[callback]=()=>{delete window[callback];script.remove()};script.onload=()=>{delete window[callback];script.remove()}}
-      else{delete window[callback];script.remove()}
-      error?reject(error):resolve(data);
-    };
-    window[callback]=data=>finish(null,data);
-    script.onerror=()=>{if(done){delete window[callback];script.remove()}else finish(Error('Apps Script 報價連線失敗'))};
-    const timer=setTimeout(()=>finish(Error('Apps Script 報價逾時'),null,true),12000);
-    script.src=url.toString();document.head.append(script);
-  });
-  window.CHAOWEI_QUOTE=cached(window.CHAOWEI_QUOTE);
+  window.CHAOWEI_QUOTE=cached(code=>chaoweiBridge(appsScriptUrl,{api:'quote',code,prefix:'__cwq_',timeout:12000,label:'Apps Script 報價'}));
 }
 
 // Firebase configuration is a public web-app identifier, never a server secret.
@@ -1555,12 +1572,7 @@ function installChaoweiIdentity(host){
 // Live market factors (intraday TAIEX and turnover, TAIFEX BRF Brent near-month, CBC USD/TWD) through the Apps Script deployment.
 // Apps Script caches one bundle for all visitors; the page asks every five minutes.
 function installChaoweiLive(appsScriptUrl){
-  const extra=(api,code)=>new Promise((resolve,reject)=>{
-    const cb='__cwx_'+Date.now().toString(36)+Math.random().toString(36).slice(2,10),script=document.createElement('script'),u=new URL(appsScriptUrl);let done=false;
-    u.searchParams.set('api',api);u.searchParams.set('callback',cb);if(code)u.searchParams.set('code',code);
-    const finish=(err,data,late=false)=>{if(done)return;done=true;clearTimeout(timer);if(late){window[cb]=()=>{delete window[cb];script.remove()};script.onload=()=>{delete window[cb];script.remove()}}else{delete window[cb];script.remove()}err?reject(err):resolve(data)};
-    window[cb]=d=>finish(null,d);script.onerror=()=>{if(done){delete window[cb];script.remove()}else finish(Error('資料連線失敗'))};const timer=setTimeout(()=>finish(Error('資料來源逾時'),null,true),api==='holders'?45000:20000);script.src=u.toString();document.head.append(script);
-  });
+  const extra=(api,code)=>chaoweiBridge(appsScriptUrl,{api,code,prefix:'__cwx_',timeout:api==='holders'?45000:20000,label:'資料來源'});
   if(window.google?.script?.run){
     window.CHAOWEI_VIX=()=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getVixMarket());
     window.CHAOWEI_BANK=()=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getBankHistory());
@@ -1568,26 +1580,13 @@ function installChaoweiLive(appsScriptUrl){
     window.CHAOWEI_TAIFEX=()=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getTaifexSentiment());
   }else if(appsScriptUrl){window.CHAOWEI_VIX=()=>extra('vix');window.CHAOWEI_BANK=()=>extra('bank');window.CHAOWEI_HOLDERS=code=>extra('holders',code);window.CHAOWEI_TAIFEX=()=>extra('taifex')}
   // Anonymous usage events (one row each) and the popular-search list, via the same Apps Script.
-  const jsonp=(api,prefix)=>new Promise((resolve,reject)=>{
-    const callback=prefix+Date.now().toString(36)+Math.random().toString(36).slice(2,10),script=document.createElement('script'),url=new URL(appsScriptUrl);
-    url.searchParams.set('api',api);url.searchParams.set('callback',callback);let done=false;
-    const finish=(error,data,timedOut=false)=>{
-      if(done)return;done=true;clearTimeout(timer);
-      // A timed-out JSONP request can still execute after its script tag is removed.
-      // Keep a harmless callback until that late response finishes loading.
-      if(timedOut){window[callback]=()=>{delete window[callback];script.remove()};script.onload=()=>{delete window[callback];script.remove()}}
-      else{delete window[callback];script.remove()}
-      error?reject(error):resolve(data);
-    };
-    window[callback]=data=>finish(null,data);script.onerror=()=>{if(done){delete window[callback];script.remove()}else finish(Error('連線失敗'))};const timer=setTimeout(()=>finish(Error('逾時'),null,true),15000);script.src=url.toString();document.head.append(script);
-  });
   if(window.google?.script?.run){
     window.CHAOWEI_LOG=events=>events.forEach(e=>google.script.run.withFailureHandler(()=>{}).logEvent(e));
     window.CHAOWEI_POPULAR=()=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getPopular());
   }else if(appsScriptUrl){
     // sendBeacon survives page unload; text/plain avoids a CORS preflight. Apps Script runs doPost before its redirect.
     window.CHAOWEI_LOG=events=>{try{navigator.sendBeacon(appsScriptUrl,new Blob([JSON.stringify(events)],{type:'text/plain'}))}catch{}};
-    window.CHAOWEI_POPULAR=()=>jsonp('popular','__cwp_');
+    window.CHAOWEI_POPULAR=()=>chaoweiBridge(appsScriptUrl,{api:'popular',prefix:'__cwp_',timeout:15000});
   }
   if(window.google?.script?.run){
     window.CHAOWEI_LIVE=()=>new Promise((resolve,reject)=>
@@ -1595,23 +1594,7 @@ function installChaoweiLive(appsScriptUrl){
     return;
   }
   if(!appsScriptUrl)return;
-  let sequence=0;
-  window.CHAOWEI_LIVE=()=>new Promise((resolve,reject)=>{
-    const callback='__cwl_'+Date.now().toString(36)+(++sequence).toString(36).padStart(8,'0');
-    const script=document.createElement('script'),url=new URL(appsScriptUrl);
-    url.searchParams.set('api','live');url.searchParams.set('callback',callback);
-    let done=false;
-    const finish=(error,data,timedOut=false)=>{
-      if(done)return;done=true;clearTimeout(timer);
-      if(timedOut){window[callback]=()=>{delete window[callback];script.remove()};script.onload=()=>{delete window[callback];script.remove()}}
-      else{delete window[callback];script.remove()}
-      error?reject(error):resolve(data);
-    };
-    window[callback]=data=>finish(null,data);
-    script.onerror=()=>{if(done){delete window[callback];script.remove()}else finish(Error('Apps Script 市場資料連線失敗'))};
-    const timer=setTimeout(()=>finish(Error('Apps Script 市場資料逾時'),null,true),20000);
-    script.src=url.toString();document.head.append(script);
-  });
+  window.CHAOWEI_LIVE=()=>chaoweiBridge(appsScriptUrl,{api:'live',prefix:'__cwl_',label:'Apps Script 市場資料'});
 }
 
 window.CHAOWEI_AI_ENDPOINT='https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec';window.CHAOWEI_STATIC=true;installChaoweiSnapshotCache();installChaoweiApi('./');installChaoweiQuote('https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec');installChaoweiIdentity('pages');installChaoweiLive('https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec');

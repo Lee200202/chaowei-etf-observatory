@@ -12,7 +12,8 @@ const [page,css,client,enhancements,dataLayer,quoteLayer,identityLayer,liveLayer
 const fallback=`path=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(d=>d&&d.error?reject(Error(d.error)):resolve(d)).withFailureHandler(reject).readSnapshot(path))`;
 const cloudSync=await read('pages-src/cloud-sync.js');
 const snapshotCache=await read('pages-src/snapshot-cache.js');
-const shim=`${snapshotCache}\n${cloudSync}\n${dataLayer}\n${quoteLayer}\n${identityLayer}\n${liveLayer}\nwindow.CHAOWEI_AI_ENDPOINT='https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec';window.CHAOWEI_STATIC=true;installChaoweiSnapshotCache();window.CHAOWEI_HOST='apps-script';installChaoweiApi('${PAGES_BASE}',${fallback});installChaoweiQuote('');installChaoweiIdentity('apps-script');installChaoweiLive('');\n`;
+const bridgeLayer=await read('pages-src/bridge-layer.js');
+const shim=`${snapshotCache}\n${cloudSync}\n${dataLayer}\n${bridgeLayer}\n${quoteLayer}\n${identityLayer}\n${liveLayer}\nwindow.CHAOWEI_AI_ENDPOINT='https://script.google.com/macros/s/AKfycbwea2kGu7UX0RPfUYW2IaMmtar5_LitJth3mQ_c5uGOtgeihU_nmkM3uNw1CnddLdd6Kw/exec';window.CHAOWEI_STATIC=true;installChaoweiSnapshotCache();window.CHAOWEI_HOST='apps-script';installChaoweiApi('${PAGES_BASE}',${fallback});installChaoweiQuote('');installChaoweiIdentity('apps-script');installChaoweiLive('');\n`;
 // HtmlService's inline-JS sanitizer can truncate URL strings after modern template literals.
 // Serve the same committed runtime over HTTPS; the content hash prevents stale cross-deployment caches.
 const runtime=shim+client.replace('__ENHANCEMENTS__',()=>enhancements),hash=createHash('sha256').update(runtime).digest('hex').slice(0,16);
