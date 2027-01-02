@@ -1,7 +1,10 @@
 // Builds the static long-history files that GitHub Pages and Apps Script read in one request.
 // ETF prices: TWSE MI_INDEX type=0099P (one request per trading day covers every listed ETF).
 // Market: TWSE FMTQIK (one request per month). Existing files are extended incrementally.
-// Usage: node scripts/update-history.mjs [--from YYYY-MM-DD] [--years 10] [--gap 1500]
+// TWSE sometimes corrects a day after it was saved (00403A volume of 2026-12-15), so each run also reads the last
+// five saved sessions again; --recheck N looks back further.
+// Usage: node scripts/update-history.mjs [--from YYYY-MM-DD] [--years 10] [--gap 1500] [--recheck 5]
+import {reviseBar} from './history-core.mjs';
 import {mkdir,readFile,writeFile,readdir} from 'node:fs/promises';
 
 const root=new URL('../',import.meta.url);
@@ -104,6 +107,20 @@ for(let t=Date.parse(from+'T00:00:00Z');t<=Date.parse(taipeiToday+'T00:00:00Z');
   }
   if(fetched%50===0)console.log(`… ${date} (${fetched} weekdays checked, ${series.size} ETFs touched)`);
 }
+
+const recheck=Math.max(0,Number(args.recheck??5));let revised=0;
+if(recheck&&meta.latest){
+  const sessions=(await readJson(new URL('market.json',out),{rows:[]})).rows.map(r=>r[0]).filter(d=>d<=meta.latest&&d<taipeiToday).slice(-recheck);
+  for(const date of sessions){
+    let day;try{day=await etfDay(date)}catch(e){console.warn('回查 '+date+'：'+e.message);continue}
+    for(const [code,bar] of Object.entries(day.rows||{})){
+      if(!known.has(code))continue;
+      const s=series.get(code)||await loadSeries(code),before=s&&reviseBar(s,date,bar);
+      if(before){series.set(code,s);revised++;console.log(`${code} ${date}: 證交所更正 ${before} → ${s.rows.find(r=>r[0]===date).slice(1)}`)}
+    }
+  }
+}
+console.log(`Rechecked saved sessions: ${revised} bars revised.`);
 
 for(const s of series.values()){
   const listing=catalog.etfs.find(x=>x.code===s.code);
