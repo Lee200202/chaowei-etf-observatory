@@ -1,0 +1,671 @@
+{
+  "legacyParity": 21,
+  "sameCashFlows": true,
+  "partialYear": 120000,
+  "zeroYear": true,
+  "noLookahead": true,
+  "proof": [
+    {
+      "funding": {
+        "version": 1,
+        "type": "total"
+      },
+      "rankedBy": "CAGR",
+      "contributed": 1200000,
+      "annual": 0.1564059448727173,
+      "buys": 60,
+      "lastBuy": "2026-12-02",
+      "periods": [
+        {
+          "date": "2022-01-03",
+          "budget": 20000,
+          "inflow": 1200000
+        },
+        {
+          "date": "2022-02-07",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-03-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-04-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-05-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-06-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-07-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-08-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-09-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-10-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-11-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2022-12-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-01-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-02-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-03-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-04-06",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-05-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-06-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-07-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-08-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-09-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-10-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-11-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2023-12-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-01-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-02-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-03-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-04-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-05-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-06-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-07-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-08-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-09-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-10-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-11-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2024-12-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-01-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-02-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-03-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-04-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-05-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-06-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-07-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-08-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-09-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-10-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-11-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2025-12-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-01-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-02-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-03-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-04-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-05-04",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-06-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-07-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-08-03",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-09-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-10-01",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-11-02",
+          "budget": 20000,
+          "inflow": 0
+        },
+        {
+          "date": "2026-12-01",
+          "budget": 20000,
+          "inflow": 0
+        }
+      ]
+    },
+    {
+      "funding": {
+        "version": 1,
+        "type": "annual",
+        "arrival": "monthly",
+        "annualAmount": 240000,
+        "years": {
+          "2022": 120000,
+          "2023": 0,
+          "2024": 360000
+        }
+      },
+      "rankedBy": "XIRR",
+      "contributed": 960000,
+      "annual": 0.2768815202530481,
+      "buys": 49,
+      "lastBuy": "2026-12-02",
+      "periods": [
+        {
+          "date": "2022-01-03",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-02-07",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-03-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-04-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-05-03",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-06-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-07-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-08-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-09-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-10-03",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-11-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2022-12-01",
+          "budget": 10000,
+          "inflow": 10000
+        },
+        {
+          "date": "2023-01-03",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-02-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-03-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-04-06",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-05-02",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-06-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-07-03",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-08-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-09-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-10-02",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-11-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2023-12-01",
+          "budget": 0,
+          "inflow": 0
+        },
+        {
+          "date": "2024-01-02",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-02-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-03-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-04-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-05-02",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-06-03",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-07-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-08-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-09-02",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-10-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-11-01",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2024-12-02",
+          "budget": 30000,
+          "inflow": 30000
+        },
+        {
+          "date": "2025-01-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-02-03",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-03-03",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-04-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-05-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-06-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-07-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-08-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-09-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-10-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-11-03",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2025-12-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-01-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-02-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-03-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-04-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-05-04",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-06-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-07-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-08-03",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-09-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-10-01",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-11-02",
+          "budget": 20000,
+          "inflow": 20000
+        },
+        {
+          "date": "2026-12-01",
+          "budget": 20000,
+          "inflow": 20000
+        }
+      ]
+    },
+    {
+      "compound": [
+        {
+          "date": "2022-01-31",
+          "type": "buy",
+          "amount": 100000
+        },
+        {
+          "date": "2022-02-01",
+          "type": "sell",
+          "amount": 150000,
+          "pnl": 50000
+        },
+        {
+          "date": "2022-02-02",
+          "type": "buy",
+          "amount": 150000
+        },
+        {
+          "date": "2022-02-03",
+          "type": "sell",
+          "amount": 225000,
+          "pnl": 75000
+        }
+      ],
+      "finalCash": 225000,
+      "externalCapital": 100000,
+      "netReentryAfterFees": 149423.32176648275
+    }
+  ]
+}

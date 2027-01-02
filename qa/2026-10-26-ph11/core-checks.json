@@ -1,0 +1,91 @@
+{
+  "parser": {
+    "kind": "backtest",
+    "question": "0050 每跌 10% 加碼,分3批",
+    "code": "0050",
+    "years": 5,
+    "from": "",
+    "to": "",
+    "reference": {
+      "window": "240",
+      "anchorMode": "wick",
+      "anchorCount": 5,
+      "method": "equal"
+    },
+    "funding": {
+      "version": 1,
+      "type": "total",
+      "capitalMode": "pool",
+      "dcaPeriods": "auto",
+      "years": {}
+    },
+    "capital": 1200000,
+    "defaults": [
+      "保留 40% 核心",
+      "長線持有，不設停利"
+    ],
+    "warnings": [],
+    "recipe": "chatLadder",
+    "params": {
+      "core": 40,
+      "parts": 3,
+      "drop": 10,
+      "step": 10,
+      "takeProfit": 0,
+      "window": 240
+    }
+  },
+  "followup": {
+    "kind": "backtest",
+    "question": "改為:0056 不建底倉,每跌 5% 分6批,本金改成100萬元",
+    "code": "0056",
+    "years": 5,
+    "from": "",
+    "to": "",
+    "reference": {
+      "window": "240",
+      "anchorMode": "wick",
+      "anchorCount": 5,
+      "method": "equal"
+    },
+    "funding": {
+      "version": 1,
+      "type": "total",
+      "capitalMode": "pool",
+      "dcaPeriods": "auto",
+      "years": {}
+    },
+    "capital": 1000000,
+    "defaults": [
+      "長線持有，不設停利"
+    ],
+    "warnings": [],
+    "recipe": "chatLadder",
+    "params": {
+      "core": 0,
+      "parts": 6,
+      "drop": 5,
+      "step": 5,
+      "takeProfit": 0,
+      "window": 240
+    }
+  },
+  "manual": {
+    "amounts": [
+      480000,
+      240000,
+      240000,
+      240000
+    ],
+    "firstSignal": 250,
+    "firstFill": "2020-09-08"
+  },
+  "backend": {
+    "syntheticOnly": true,
+    "identityProjectExpiryProviderChecked": true,
+    "quota": true,
+    "modelSemanticAudit": true,
+    "formulaNeutralized": true
+  },
+  "stages": "local parse / trusted data / deterministic engine / optional Gemini + verification"
+}
