@@ -15,8 +15,8 @@ jobs:
   verify:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    # Room for a 3-minute network recheck plus a bounded 15-minute repair wait.
-    timeout-minutes: 25
+    # Room for a bounded 15-minute intraday recheck plus a bounded 15-minute repair wait.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         timeout-minutes: 3
@@ -30,6 +30,8 @@ jobs:
         run: node scripts/test-market-session-health.mjs
       - name: Replay intraday outage and recovery
         run: node scripts/test-intraday-recovery.mjs
+      - name: Replay holiday false alarms and source outages
+        run: node scripts/test-holiday-outage.mjs
       - name: Replay late bank source and backup mismatch
         run: node scripts/test-bank-recovery.mjs
       - run: node scripts/test-publication-wait.mjs

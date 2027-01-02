@@ -1,6 +1,7 @@
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
+import {recheckOutage} from './outage-recheck.mjs';
 import {waitForPublication,githubPublishers} from './publication-wait.mjs';
 
 await mkdir('action-health/observations',{recursive:true});
@@ -16,17 +17,8 @@ async function collect(){
   if(!Array.isArray(report.errors)||Boolean(result.code)!==Boolean(report.errors.length))throw Error('巡檢結論與報告不一致');
   return report;
 }
-let initial=await collect();
-// Upstream unreachable (e.g. 2026-12-02 "TWSE 來源日期核對：fetch failed") is not stale data:
-// collect once more after three minutes before judging. Other errors go straight on.
-const unreachable=e=>/fetch failed|HTTP 5\d\d|HTTP 429|timeout|aborted|無回應/i.test(e);
-let networkRetry=null;
-if(initial.errors?.length&&initial.errors.every(unreachable)){
-  networkRetry={firstErrors:initial.errors,at:new Date().toISOString()};
-  console.log('來源暫時無法連線，3 分鐘後重新完整巡檢：'+initial.errors.join('; '));
-  await new Promise(r=>setTimeout(r,180000));
-  initial=await collect();
-}
+// Only the health workflow has time for the long intraday wait; repair workflows verifying themselves do not.
+const {report:initial,networkRetry}=await recheckOutage(await collect(),{recheck:collect,longWait:process.env.REPAIR_DISPATCH==='1',log:m=>console.log(m)});
 let status;
 try{status=githubPublishers({repository:process.env.GITHUB_REPOSITORY,selfRunId:process.env.GITHUB_RUN_ID,token:process.env.GH_TOKEN,api:process.env.GITHUB_API_URL})}
 catch(e){status={find:async()=>{throw e}}}

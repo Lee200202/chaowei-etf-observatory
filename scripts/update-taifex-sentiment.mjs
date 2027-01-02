@@ -3,6 +3,7 @@
 // CSVs identically. Normal runs re-read the last month; `--backfill` fills history (PCR since 2012; the institutional
 // file is only served for the last three years, so the retail ratio starts there).
 import{browserSeries}from'./browser-series.mjs';
+import{latestTwseSession}from'./market-health-core.mjs';
 import{readFile,writeFile}from'node:fs/promises';import vm from'node:vm';
 const root=new URL('../',import.meta.url);
 const box={};vm.createContext(box);vm.runInContext(await readFile(new URL('gas-src/TaifexSentiment.gs',root),'utf8'),box);
@@ -10,15 +11,16 @@ const backfill=process.argv.includes('--backfill'),sleep=ms=>new Promise(r=>setT
 const big5=new TextDecoder('big5');
 async function post(path,form){
   for(let attempt=1;;attempt++){
-    let refused=false;
+    let refused=false,connected=false;
     try{
       const r=await fetch('https://www.taifex.com.tw/cht/3/'+path,{method:'POST',body:new URLSearchParams(form),headers:{'User-Agent':'Mozilla/5.0 (compatible; ChaoweiResearch/1.0)'},signal:AbortSignal.timeout(45000)});
       if(!r.ok)throw Error('HTTP '+r.status);
+      connected=true;
       const text=big5.decode(await r.arrayBuffer());
       // A rejected query (range too long, too old) comes back as an HTML alert page instead of a CSV.
       if(/<html|<!DOCTYPE/i.test(text.slice(0,300))){refused=true;throw Error('期交所回傳非 CSV 頁面（查詢區間或日期不受理）：'+path+' '+form.queryStartDate+'–'+form.queryEndDate)}
       return text;
-    }catch(e){if(refused||attempt>=3)throw e;await sleep(3000*attempt)}
+    }catch(e){if(!connected)e.sourceDown=true;if(refused||attempt>=3)throw e;await sleep(3000*attempt)}
   }
 }
 const ymd=d=>d.toISOString().slice(0,10).replaceAll('-','/');
@@ -31,6 +33,7 @@ const today=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'})
 async function postUpTo(path,form,s,e){for(let k=0;;k++){try{return await post(path,{...form,queryStartDate:ymd(s),queryEndDate:ymd(e)})}catch(err){if(k>=5||addDays(e,-1)<s||today-e>6*86400000)throw err;e=addDays(e,-1)}}}
 const merge=(old,rows)=>{const m=new Map(old.map(r=>[r[0],r]));for(const r of rows)m.set(r[0],r);return[...m.values()].sort((a,b)=>a[0]<b[0]?-1:1)};
 
+async function refresh(){
 // Put/call ratio.
 const pcrFile='pages-data/options-pcr.json',oldPcr=await load(pcrFile);
 let pcrRows=[];
@@ -57,5 +60,16 @@ await writeFile(new URL(retailFile,root),JSON.stringify({source:'臺灣期貨交
   fields:['date','mtxOI','institutionalLong','institutionalShort'],notice:'散戶多空比＝（三大法人空單未平倉 − 三大法人多單未平倉）÷ 小台全市場未平倉 ×100%；正值＝散戶淨多單。',latest:retail.at(-1)[0],days:retail})+'\n');
 console.log(`TAIFEX retail ratio: ${retail.length} days, ${retail[0][0]} through ${retail.at(-1)[0]}, ${box.taifexRetailRatio_(retail.at(-1)).toFixed(2)}%`);
 const age=(today-Date.parse(pcr.at(-1)[0]+'T00:00:00Z'))/86400000;if(age>7)throw Error('期交所 PCR 超過一週未更新：'+pcr.at(-1)[0]);
+}
+// TAIFEX answers every request with HTTP 403 on national holidays (2026-12-25 and 2027-01-01, from GitHub and from
+// Google alike). That is only a failure when a session is missing: with both series already at the newest TWSE
+// session there is nothing to fetch. Malformed data, and a session we do not have, still fail the run.
+try{await refresh()}catch(e){
+  if(!e.sourceDown||backfill)throw e;
+  const saved=[(await load('pages-data/options-pcr.json')).days.at(-1)?.[0],(await load('pages-data/retail-ratio.json')).days.at(-1)?.[0]];
+  let expected;try{expected=await latestTwseSession()}catch(err){console.error('無法核對證交所最新交易日：'+err.message);throw e}
+  if(!saved.every(d=>d&&d>=expected))throw e;
+  console.log('::notice::期交所暫停回應（'+e.message+'）；PCR 與散戶多空比已存到最新交易日 '+expected+'，沒有缺資料。');
+}
 // The browser copies (same 2,700-day tail as build-pages) so a data-only workflow can publish without a full build.
 for(const file of ['options-pcr.json','retail-ratio.json']){const d=JSON.parse(await readFile(new URL('pages-data/'+file,root),'utf8'));await writeFile(new URL('docs/data/'+file,root),browserSeries(d))}

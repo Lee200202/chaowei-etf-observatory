@@ -58,6 +58,17 @@ export function checkTaiwanQuotes({now,calendar,intraday,quote,published,upstrea
   return{session,errors,notes,series};
 }
 
+// The Apps Script bundle asks for an intraday index every weekday after 09:01, also on national holidays
+// (2026-12-25 and 2027-01-01: eight false alarms). Without a session, or before the live check starts at 09:10,
+// that one message is a note. Every other source in the bundle, and a trading day after the close, still alert.
+// No calendar means the day cannot be judged: keep the alert.
+export function splitLiveErrors(errors=[],now,calendar){
+  if(!calendar)return{errors:[...errors],notes:[]};
+  const quiet=['holiday','preopen','opening'].includes(taiwanSession(now,calendar).phase);
+  const expected=e=>quiet&&/^證交所盤中統計：/.test(e);
+  return{errors:errors.filter(e=>!expected(e)),notes:errors.filter(expected)};
+}
+
 // Transport success does not mean the market payload is usable.
 export function taiwanApiIssue(api,data,now,calendar){
   if(!calendar||!taiwanSession(now,calendar).requireLive)return null;

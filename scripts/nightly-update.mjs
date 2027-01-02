@@ -4,7 +4,7 @@
 //   node scripts/nightly-update.mjs --verify    is the website as new as the repository? alert if a day is overdue
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,appendFile,mkdir} from 'node:fs/promises';
-import {publicJson} from './market-health-core.mjs';
+import {publicJson,latestTwseSession} from './market-health-core.mjs';
 import {evaluate,due,runGate,stageAt,nextGate,taipeiDate,taipeiTime,overdue} from './nightly-core.mjs';
 
 const root=new URL('../',import.meta.url),SITE='https://lee200202.github.io/chaowei-etf-observatory/data/';
@@ -30,16 +30,7 @@ async function published(){
   await Promise.all(Object.entries(FILES).map(async([key,file])=>{out[key]=latest(key,await publicJson(SITE+file+'.json?gate='+Date.now()))}));
   return out;
 }
-async function upstream(){
-  // FMTQIK lists real sessions, so typhoon days and holidays never count as missing.
-  const month=new Date(taipeiDate(new Date()).slice(0,7)+'-01T00:00:00Z');
-  for(let back=0;back<2;back++){
-    const d=await publicJson('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date='+month.toISOString().slice(0,10).replaceAll('-','')+'&response=json');
-    if(d.stat==='OK'&&d.data?.length)return d.data.map(r=>{const[y,m,day]=r[0].split('/');return(+y+1911)+'-'+m.padStart(2,'0')+'-'+day.padStart(2,'0')}).sort().at(-1);
-    month.setUTCMonth(month.getUTCMonth()-1);
-  }
-  throw Error('本月與上月均無資料');
-}
+const upstream=()=>latestTwseSession();
 function runJob(name){
   console.log('::group::更新 '+name);
   return new Promise((resolve,reject)=>{

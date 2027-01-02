@@ -26,6 +26,16 @@ export async function publicJson(url, {retryDelay=15000,attempts=3}={}) {
     return response.json();
   }
 }
+// Newest real TWSE session. FMTQIK lists sessions that took place, so holidays and typhoon days never count.
+export async function latestTwseSession(now=new Date(),read=publicJson){
+  const month=new Date(now.toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'}).slice(0,7)+'-01T00:00:00Z');
+  for(let back=0;back<2;back++){
+    const d=await read('https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date='+month.toISOString().slice(0,10).replaceAll('-','')+'&response=json');
+    if(d.stat==='OK'&&d.data?.length)return d.data.map(r=>{const[y,m,day]=r[0].split('/');return(+y+1911)+'-'+m.padStart(2,'0')+'-'+day.padStart(2,'0')}).sort().at(-1);
+    month.setUTCMonth(month.getUTCMonth()-1);
+  }
+  throw Error('本月與上月均無資料');
+}
 // The nightly gates look at 22:00, 01:30 and 07:30 Taipei, so the newest day may be missing until 08:30 the
 // next morning. An older gap must still alert immediately.
 export const MORNING_DEADLINE='08:30';

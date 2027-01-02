@@ -2,7 +2,7 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {GAS_PUBLIC,publicJson,lastDate,businessAge,publicationState} from './market-health-core.mjs';
-import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge,taiwanApiIssue} from './market-session-health.mjs';
+import {parseTwseCalendar,checkTaiwanQuotes,taiwanTradingAge,taiwanApiIssue,splitLiveErrors} from './market-session-health.mjs';
 import {checkBankPublication} from './bank-health.mjs';
 const now=new Date();
 const base='https://lee200202.github.io/chaowei-etf-observatory/';
@@ -71,6 +71,10 @@ await Promise.all(['live','vix','taifex','bank','quote&code=0050'].map(async api
     let d,issue;
     for(let attempt=0;attempt<2;attempt++){
       try{d=await publicJson(GAS_PUBLIC+'?api='+api+'&health='+Date.now());}catch(e){if(attempt)throw e;d=null}
+      if(api==='live'&&d?.errors?.length){
+        const split=splitLiveErrors(d.errors,now,calendar);
+        d.errors=split.errors;if(split.notes.length)report.pending.push(...split.notes.map(n=>'live（非交易時段，不列異常）: '+n));
+      }
       issue=d?(d.error||d.errors?.join('; ')||taiwanApiIssue(api,d,new Date(),calendar)):'無回應';
       report.apiAttempts.push({api,attempt:attempt+1,checkedAt:new Date().toISOString(),issue:issue||null,
         generated:d?.generated,intraday:d?.intraday||null,errors:d?.errors||[],warnings:d?.warnings||[]});
