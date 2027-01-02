@@ -2,3 +2,5 @@ dist/
 site.tar.gz
 .clasp.json
 .history-cache/
+# Written by the offline tests
+qa/
