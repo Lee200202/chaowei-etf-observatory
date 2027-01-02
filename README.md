@@ -48,7 +48,7 @@
 
 每日資料另有三關檢查（`nightly-update.yml`，臺北時間 22:00、01:30、07:30）：逐項比對證交所最新交易日，已齊全就略過；缺的才抓，每關最多三次、間隔十分鐘；早上仍缺才以失敗通知。由 Apps Script 的 `startNightlyUpdate` 準時啟動（擁有者把 GitHub 權杖存入指令碼屬性 `GITHUB_ACTIONS_TOKEN` 後執行一次 `setupNightlyUpdate`），GitHub 自己的排程為備援。歷史檔只新增、不裁切；較早的逐檔法人籌碼由 `backfill-chips.yml` 回補。
 
-雲端自動修復：Claude 雲端排程每天約 09:10、20:40（臺北時間）以 `node scripts/cloud-repair.mjs list` 找出未處理的失敗，依[作業規範](planning/雲端自動修復作業.md)處理，程式修正須通過 `node scripts/cloud-repair.mjs verify` 才推送，結果記在[修復紀錄](planning/雲端修復紀錄.md)。
+雲端自動修復：Claude 雲端排程每天約 09:41、20:41（臺北時間）以 `node scripts/cloud-repair.mjs list` 找出未處理的失敗，依[作業規範](planning/雲端自動修復作業.md)處理，程式修正須通過 `node scripts/cloud-repair.mjs verify` 才推送，結果記在[修復紀錄](planning/雲端修復紀錄.md)。
 
 ## Apps Script
 
