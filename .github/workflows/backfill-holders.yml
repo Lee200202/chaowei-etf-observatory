@@ -1,0 +1,46 @@
+name: Backfill TDCC ownership weeks
+# Started by hand for weeks the weekly update missed. TDCC keeps about one year, so older weeks cannot be recovered.
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'Week dates, comma separated (YYYY-MM-DD)'
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: holders-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DATES: ${{ inputs.dates }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          [[ "$DATES" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(,[0-9]{4}-[0-9]{2}-[0-9]{2})*$ ]] || { echo '日期格式錯誤'; exit 1; }
+          node scripts/backfill-holders.mjs --codes=all "--dates=$DATES"
+      - name: Save and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add pages-data/history/holders.json
+          if git diff --cached --quiet; then echo '沒有新增資料'; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m 'Backfill missing TDCC ownership weeks'
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then gh workflow run deploy-pages.yml --ref main; exit 0; fi
+            git rebase --abort || true; sleep 10
+          done
+          exit 1
