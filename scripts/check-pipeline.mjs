@@ -12,7 +12,7 @@ for(const name of await readdir('gas-src')){
 await import('./test-action-health.mjs');
 await import('./test-market-session-health.mjs');
 await import('./test-intraday-recovery.mjs');
-await import('./test-holiday-outage.mjs');await import('./test-cloud-repair.mjs');
+await import('./test-holiday-outage.mjs');await import('./test-cloud-repair.mjs');await import('./test-chip-calendar.mjs');
 await import('./test-bank-recovery.mjs');
 await import('./test-closing-recovery.mjs');
 await import('./test-publication-wait.mjs');

@@ -38,6 +38,13 @@ export async function fetchChipDay(date,codes,gap=1500){
   catch(error){console.warn('融資資料 '+error.message)}
   return parseChipDay(date,trades,held,margin,codes);
 }
+// Market sessions no saved file has, newest first. One ETF is not a calendar: 0050 did not trade during its split
+// (2025-06-11 to 06-17) and using it alone left those five days out of every other ETF's file. Two large ETFs are
+// read; a day counts as done when either has it. The newest six days belong to update-chips.
+export function missingChipDays(sessions,savedLists,cached=new Set()){
+  const saved=new Set(savedLists.flat()),first=[...saved].sort()[0]||'';
+  return sessions.slice(0,-6).filter(d=>d>=first&&!saved.has(d)&&!cached.has(d)).reverse();
+}
 // Append-only: saved days stay; a day fetched again replaces its own row only.
 export function mergeRows(old,current){
   const merged=new Map(old.map(row=>[row[0],row]));for(const row of current)merged.set(row[0],row);
