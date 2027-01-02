@@ -1,15 +1,37 @@
-// --codes=0050,0056 or --codes=all; --dates=2026-10-16 limits the run to those weeks (a week update-holders missed).
-import{readFile,writeFile}from'node:fs/promises';import{tdccDates,tdccHistoryRow}from'./tdcc-history.mjs';
-const file=new URL('../pages-data/history/holders.json',import.meta.url),arg=process.argv.find(x=>x.startsWith('--codes=')),only=process.argv.find(x=>x.startsWith('--dates='))?.slice(8).split(','),named=(arg?arg.slice(8):'0050,0056,00878,006208,00919,009816,00981A,00631L').split(',');
-const catalog=JSON.parse(await readFile(new URL('../worker/etf-catalog.json',import.meta.url),'utf8')),list=catalog.etfs||catalog,codes=named[0]==='all'?list.map(x=>x.code):named;
-let out=JSON.parse(await readFile(file,'utf8')),byKey=new Map(out.rows.map(r=>[r[0]+'|'+r[1],r]));
-const html=await(await fetch('https://www.tdcc.com.tw/portal/zh/smWeb/qryStock')).text(),offered=tdccDates(html);if(offered.length<40)throw Error('TDCC 日期清單不足');
-const dates=only?offered.filter(d=>only.includes(d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6))):offered;if(only&&dates.length!==only.length)throw Error('TDCC 未提供指定週別：'+only.join('、'));
-for(const code of codes){const listing=list.find(x=>x.code===code)?.listingDate||'1900-01-01';let n=0,failed=0;
-  for(const date of dates){const iso=date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6);if(iso<listing||byKey.has(iso+'|'+code))continue;
-    try{const row=await tdccHistoryRow(code,date);byKey.set(iso+'|'+code,row);n++}catch(e){console.log(`${code} ${date}: ${e.message}`);failed++;if(failed>=3)break}
-    await new Promise(r=>setTimeout(r,400));
+// Fills weekly TDCC ownership rows from the official history page, which keeps only about one year.
+//   node scripts/backfill-holders.mjs fetch [--codes=all|0050,0056] [--dates=2026-10-16] [--minutes=150]
+//   node scripts/backfill-holders.mjs apply      merges the fetched rows into pages-data/history/holders.json
+// Two steps, so the merge can be repeated on a newer main. Oldest weeks first: they disappear first.
+import{appendFile,mkdir,readFile,writeFile}from'node:fs/promises';import{tdccDates,tdccHistoryRow}from'./tdcc-history.mjs';import{missingHolderWeeks,mergeHolders,isoWeek}from'./holders-core.mjs';
+const root=new URL('../',import.meta.url),file=new URL('pages-data/history/holders.json',root),cacheDir=new URL('.history-cache/',root),cache=new URL('holders-backfill.json',cacheDir);
+const flag=name=>process.argv.find(x=>x.startsWith('--'+name+'='))?.split('=')[1],sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const saved=JSON.parse(await readFile(file,'utf8'));
+if(process.argv[2]==='apply'){
+  const rows=JSON.parse(await readFile(cache,'utf8')),before=saved.rows.length;saved.rows=mergeHolders(saved.rows,rows);
+  await writeFile(file,JSON.stringify(saved)+'\n');console.log('新增 '+(saved.rows.length-before)+' 列，共 '+saved.rows.length+' 列');
+}else if(process.argv[2]==='fetch'){
+  const catalog=JSON.parse(await readFile(new URL('worker/etf-catalog.json',root),'utf8')).etfs,codes=flag('codes')||'all',only=flag('dates')?.split(',');
+  const offered=tdccDates(await(await fetch('https://www.tdcc.com.tw/portal/zh/smWeb/qryStock',{signal:AbortSignal.timeout(45000)})).text());if(offered.length<40)throw Error('TDCC 日期清單不足');
+  const lost=(only||[]).filter(d=>!offered.some(x=>isoWeek(x)===d));if(lost.length)throw Error('TDCC 未提供指定週別：'+lost.join('、'));
+  const list=codes==='all'?catalog:catalog.filter(x=>codes.split(',').includes(x.code));
+  let todo=missingHolderWeeks(offered,list,saved.rows,only);const total=todo.length,stop=Date.now()+Number(flag('minutes')||150)*60000,rows=[];
+  console.log('集保官網提供 '+isoWeek(offered.at(-1))+' 起 '+offered.length+' 週；待補 '+total+' 筆');
+  let streak=0,stopped=false,failed=[];
+  // A second pass retries what failed once; a code TDCC has no table for simply fails twice.
+  for(let pass=0;pass<2&&!stopped;pass++){
+    failed=[];
+    for(const [date,code] of todo){
+      if(Date.now()>stop||streak>=25){stopped=true;break}
+      try{rows.push(await tdccHistoryRow(code,date));streak=0;if(rows.length%500===0)console.log('… '+isoWeek(date)+'（'+rows.length+' 筆）')}
+      catch(e){failed.push([date,code]);streak=/沒有持有分級/.test(e.message)?0:streak+1;console.log(code+' '+date+': '+e.message);if(streak>3)await sleep(5000*Math.min(streak,6))}
+      await sleep(300);
+    }
+    if(!stopped)todo=failed;
   }
-  out.rows=[...byKey.values()].sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));out.source='TDCC 1-5 開放資料＋官網歷史查詢';out.historySource='https://www.tdcc.com.tw/portal/zh/smWeb/qryStock';if(!only)out.rowsByCode=Object.fromEntries(codes.map(c=>[c,out.rows.filter(r=>r[1]===c).length]));
-  await writeFile(file,JSON.stringify(out)+'\n');console.log(`${code}: added ${n}, total ${out.rows.filter(r=>r[1]===code).length} weekly records`);
-}
+  await mkdir(cacheDir,{recursive:true});await writeFile(cache,JSON.stringify(rows));
+  const more=stopped&&rows.length>0;
+  console.log('取得 '+rows.length+' 筆，剩 '+(total-rows.length)+' 筆'+(more?'，下一批繼續':''));
+  if(!stopped&&failed.length)console.log('官網查無：'+failed.map(x=>x[1]+' '+isoWeek(x[0])).join('、'));
+  if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'done='+rows.length+'\nmore='+more+'\n');
+  if(stopped&&!rows.length)process.exitCode=1;
+}else throw Error('Usage: backfill-holders.mjs fetch|apply');
